@@ -44,7 +44,9 @@ try {
     $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
     $action = New-ScheduledTaskAction -Execute $python -Argument "`"$bridge`"" -WorkingDirectory $root
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
-    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
+    $trigger.Repetition = (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)).Repetition
+    $trigger.Repetition.StopAtDurationEnd = $false
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
     Register-ScheduledTask -TaskName 'ChatTranslate' -Action $action -Trigger $trigger -Settings $settings -Description 'ChatTranslate companion bridge for T3 Code and Antigravity' -Force | Out-Null
     Remove-ItemProperty -LiteralPath $runKey -Name 'ChatTranslate' -ErrorAction SilentlyContinue
     $taskOk = $true
@@ -80,5 +82,22 @@ Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'python.exe','pythonw
     & taskkill /PID $_.ProcessId /T /F 2>$null | Out-Null
 }
 Start-Sleep -Milliseconds 400
-$result = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "`"$python`" `"$bridge`""; CurrentDirectory = $root }
-if ($result.ReturnValue -ne 0) { throw "Bridge start failed with code $($result.ReturnValue)" }
+$started = $false
+if ($taskOk) {
+    try {
+        Start-ScheduledTask -TaskName 'ChatTranslate' -ErrorAction Stop
+        for ($i = 0; $i -lt 15; $i++) {
+            Start-Sleep -Milliseconds 250
+            if (Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'python.exe','pythonw.exe' -and $_.CommandLine -match $bridgePattern }) {
+                $started = $true
+                break
+            }
+        }
+    } catch {
+        Write-Warning ("Start-ScheduledTask failed, using direct launch: " + $_.Exception.Message)
+    }
+}
+if (!$started) {
+    $result = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "`"$python`" `"$bridge`""; CurrentDirectory = $root }
+    if ($result.ReturnValue -ne 0) { throw "Bridge start failed with code $($result.ReturnValue)" }
+}

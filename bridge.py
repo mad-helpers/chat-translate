@@ -5,6 +5,7 @@ import json
 import os
 import re
 import sqlite3
+import sys
 import threading
 import time
 from contextlib import nullcontext
@@ -573,6 +574,7 @@ async def main():
     tasks = {}
     status = PRIVATE / "status.json"
     previous = None
+    status.write_text(json.dumps({"pid": os.getpid(), "connected": []}))
     while True:
         endpoints = {}
         try:
@@ -610,3 +612,4 @@ if __name__ == "__main__":
             asyncio.run(main())
         except Exception as exc:
             log_err("fatal", exc)
+            sys.exit(1)
