@@ -1,0 +1,4 @@
+requests
+psutil
+websockets>=15
+pywin32

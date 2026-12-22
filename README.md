@@ -1,0 +1,159 @@
+# ChatTranslate
+
+A Windows companion for bilingual conversations in **T3 Code** and **Antigravity**.
+
+## Overview
+
+Write a prompt in your own language and press Enter or Send. ChatTranslate can turn the prompt into an English draft, ask the assistant to reply in English, and display a translation alongside the original conversation. The reply instruction preserves the language you requested for deliverables.
+
+The toolbar runs inside the desktop app. A Python bridge handles translation and storage. Installation leaves the app binaries untouched and changes how Windows starts the apps.
+
+**Translation starts off.** Choose a provider before enabling it. Both outgoing prompts and incoming replies can go to that provider. For the first conversation, try **Manual** with **Review translated draft before sending** enabled.
+
+## Key features
+
+- **Four interface languages** — English, 中文, فارسی and Español. Choose the interface and the chat language independently.
+- **Any target language your model supports** — use a preset for Persian, Chinese or Spanish, or enter a language such as Japanese, French, Arabic or Hebrew. Recognized right-to-left languages use RTL layout and bidirectional isolation for Latin text, numbers and code.
+- **Settings popup** — manage OpenRouter, NVIDIA Build, custom OpenAI-compatible endpoints and local Codex or Antigravity CLI models from the gear button.
+- **Background sending** — switching to another window during translation does not cancel the send. Editing the message or changing threads cancels it. Draft review lets you check the English translation or use **Restore draft** before sending.
+- **Collapsible toolbar** — the drawer button reduces the toolbar to a compact control. **Translating…** appears while a translation is running.
+- **Reversible replies** — switch between original and translated text. The renderer reuses the app's links, code, images, math and controls. A local cache saves translated blocks and per-thread display choices.
+
+| Reply mode | When the provider receives new replies | What you see |
+| --- | --- | --- |
+| **Smart** (default) | Automatically in the background | The original until you choose **Show translation** |
+| **Auto** | Automatically in the background | The translation as soon as it is ready |
+| **Manual** | When you request a translation | Use **Translate**, **Translate last** or **Show all** |
+
+**Show all** can request uncached older replies too. **Show originals** hides translations. Manual controls incoming replies only. Turn translation off to stop new outgoing translations as well.
+
+## Requirements
+
+- Windows 10 or 11 and Python 3.10+ with `python.exe`, `pythonw.exe` and pip. Keep the chosen Python installation available after setup.
+- One or both desktop apps at their standard per-user paths below. The bridge checks executable paths and relies on the apps' current page structure.
+- One working provider. Hosted services can require an account, API key and paid quota. Local CLI providers require a compatible CLI and its own sign-in.
+- [Runtime dependencies](requirements.txt) include Requests, psutil, pywin32 and websockets 15 or later. The bridge uses the [explicit WebSocket proxy setting](https://websockets.readthedocs.io/en/stable/project/changelog.html) for local connections.
+
+| Desktop app | Expected executable |
+| --- | --- |
+| T3 Code | `%LOCALAPPDATA%\Programs\t3code\T3 Code (Beta).exe` |
+| Antigravity | `%LOCALAPPDATA%\Programs\Antigravity\Antigravity.exe` |
+
+## Installation and Windows auto-start
+
+1. Download or clone this repository. Open PowerShell in its root as your normal Windows user. Finish active tasks and fully quit the desktop apps, including any tray instances.
+2. Install the dependencies and run the installer.
+
+   ```powershell
+   python -m pip install -r requirements.txt
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+   ```
+
+3. Open **T3 Code + Translate** or **Antigravity + Translate** from the desktop. Allow a few seconds for the toolbar to appear above the composer.
+4. Open **Settings**, configure a provider and choose **Save settings**. Close the popup, select the provider on the toolbar, then click **Translate off** to turn it on.
+
+### What the installer changes
+
+- Copies and verifies the four runtime files in `%LOCALAPPDATA%\ChatTranslate`. The bridge runs from that directory. Editing a clone does not update the installed copy.
+- Creates both desktop shortcuts and registers the **ChatTranslate** value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. The bridge starts at sign-in and waits for supported windows.
+- Adds `--remote-debugging-address=127.0.0.1 --remote-debugging-port=0` to matching standard shortcuts on the desktop, in the user's Start menu and among pinned taskbar shortcuts. Shortcuts with existing debugging options are skipped. Keep the printed **Patched** paths for removal.
+- Restarts the installed bridge. Re-run the same commands to update after finishing any in-flight translations. Existing settings and cache are retained. If you use a virtual environment, keep it in place and activate it again before updating.
+
+## Configuration guide
+
+### Languages and sending
+
+Open the gear, choose **Interface language**, then choose **Chat language**. The custom field accepts a short language name or code (2–32 characters, up to three words). English is the other side of the conversation. Use an English name such as `Arabic` if a native spelling is not recognized. Detection is heuristic, especially for short Latin-script prompts.
+
+Enable **Review translated draft before sending** to pause after translating a prompt. Press Enter or Send again to submit the draft. Prompts detected as English can pass through with the English-reply instruction added. The review option applies to translated prompts.
+
+### Providers
+
+The toolbar initially selects Codex in T3 Code and Antigravity in Antigravity. Saving a new provider and selecting it are separate steps. Check that the selected model is available to your account.
+
+| Provider | Where to configure it | Example model ID | API key |
+| --- | --- | --- | --- |
+| [OpenRouter](https://openrouter.ai/openrouter/free) | Built-in **OpenRouter** card | `openrouter/free` | OpenRouter key |
+| [NVIDIA Build](https://build.nvidia.com/qwen/qwen4-35b-a3b/apireference) | Built-in **NVIDIA Build** card | `qwen/qwen4-35b-a3b` | NVIDIA API key |
+| [DeepSeek](https://api-docs.deepseek.com/) | Custom · `https://api.deepseek.com/chat/completions` | `deepseek-flash` | DeepSeek key |
+| [Groq](https://console.groq.com/docs/openai) | Custom · `https://api.groq.com/openai/v1/chat/completions` | [`openai/gpt-oss-20b`](https://console.groq.com/docs/model/openai/gpt-oss-20b) | Groq key |
+| [Ollama](https://docs.ollama.com/api/openai-compatibility) | Custom · `http://127.0.0.1:11434/v1/chat/completions` | `qwen2.5:7b` | Leave blank for a local server without authentication |
+
+**Built-in APIs.** Enter the key in the password field and confirm the model ID. A blank key field retains a saved key. Choose **Clear** and **Save settings** to remove it. OpenRouter requests ask for providers that deny data collection. The free router can select different models.
+
+**Custom APIs.** Enter a name, model ID, full Chat Completions URL and key. Click **Add provider**, then **Save settings**. The server must accept a non-streaming OpenAI-style request and return text in `choices[0].message.content`. A base URL alone is insufficient. Re-adding a name updates that entry. A change of scheme, host or port clears the previous key, so supply a replacement if required. To delete a custom key, remove its entry and save.
+
+**Local Ollama.** Install Ollama, download a model with `ollama pull qwen2.5:7b` and make sure the server is running. Use the exact name from `ollama list` in the custom entry. If you choose a different port, update the URL too.
+
+**Local CLI providers.** Install and sign in to `codex.exe` or `agy.exe`. Make the executable available to the bridge on PATH or in its supported per-user installation directory. Enter a model your CLI supports under **Local CLI Models**. A CLI launched locally can still contact a cloud service. The Antigravity worker reuses a session across requests until it expires or restarts.
+
+**Check the connection.** After saving, select the provider on the toolbar, reopen Settings and choose **Test active provider**. This sends the sample “Connection works.” to the saved provider and can consume quota even with translation off. Look for a translated sample and the elapsed time.
+
+## Security and privacy architecture
+
+- **Write-only API key fields.** The bridge encrypts keys with [Windows DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) under the current Windows user and stores them in `*.dpapi`. The UI receives only key-presence flags. Newly typed keys briefly exist in the settings form and bridge memory. The bridge decrypts them for requests. Other software running as the same Windows user may also be able to decrypt them.
+- **Endpoint checks.** Remote APIs require HTTPS. Plain HTTP is limited to `127.0.0.1`, `localhost` and `[::1]`. The bridge rejects embedded credentials, recognized secret parameters and redirects. Loopback API requests ignore environment proxies. Only use endpoints you trust. Keep credentials out of URLs, names and model IDs.
+- **Text filtering.** Before requesting translation, ChatTranslate masks recognized code, commands, URLs, paths and numbers. It rejects common API key prefixes, bearer tokens, password or token assignments, private-key headers and unmatched code fences. These checks are best effort. Never paste secrets into chat. The host app has its own sending behavior and privacy policy.
+- **DOM-only integration.** The bridge verifies the app process and page, creates an isolated JavaScript execution context via the Chrome DevTools Protocol (CDP), and attaches a closed Shadow DOM for the controls. Provider output is rendered as text. ChatTranslate reads the visible conversation and composer through the DOM and does not edit the apps' chat databases. The page DOM is shared. Treat [remote debugging](https://www.electronjs.org/docs/latest/api/command-line-switches#--remote-debugging-portport) as privileged access even on loopback.
+- **Local data.** `cache.db` is an **unencrypted** SQLite database containing source text, translations, interface state, thread preferences and usage counters. Up to 20,000 translation entries are shared across both apps and providers by target language and source text. Changing providers can reuse a previous result. `providers.json` contains readable endpoint and model settings. Keep the entire installation directory private.
+
+## Architecture
+
+| File | Responsibility |
+| --- | --- |
+| [chat.js](chat.js) | Toolbar, Settings, editor handling, reply queue, original text restoration and RTL/BiDi rendering |
+| [bridge.py](bridge.py) | Window discovery, CDP bindings, request scheduling, SQLite cache, usage and app state |
+| [translate.py](translate.py) | Prompt construction, masking, validation, DPAPI, provider configuration, HTTP clients and CLI workers |
+| [launch.py](launch.py) | Starts the installed bridge and launches the chosen desktop app with loopback debugging |
+| [install.ps1](install.ps1) | Per-user installation, shortcuts, sign-in registration and bridge startup |
+| [test_chat.py](test_chat.py) | Windows integration checks and Playwright fixtures for both app layouts |
+
+## Disable auto-start or uninstall
+
+**Disable sign-in startup** by removing just the ChatTranslate value in PowerShell.
+
+```powershell
+Remove-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name ChatTranslate -ErrorAction SilentlyContinue
+```
+
+This leaves the current process running. The **+ Translate** shortcuts can start the bridge again. Standard shortcuts retain their debugging flags until you remove them.
+
+**Uninstall completely**
+
+1. Disable sign-in startup above, finish active tasks, fully quit both apps and delete the two **+ Translate** shortcuts.
+2. In each standard shortcut listed as **Patched** during setup, open **Properties → Target** and remove only the appended `--remote-debugging-address=127.0.0.1 --remote-debugging-port=0`. Preserve the executable and all other arguments. Check desktop, Start menu and pinned taskbar copies.
+3. Sign out of Windows and back in to stop the bridge. Alternatively, in Task Manager, verify the command line points to `%LOCALAPPDATA%\ChatTranslate\bridge.py` before ending that specific process.
+4. Delete `%LOCALAPPDATA%\ChatTranslate` if you want to erase the installed files, keys, settings and translation history. This removes local copies. Revoke provider keys separately if needed.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| No toolbar | Fully quit the app and reopen it using **+ Translate**. Check the executable paths above. Inspect `%LOCALAPPDATA%\ChatTranslate\status.json` for the bridge PID and connected apps. App updates can change DOM selectors. |
+| Missing Python module or `pythonw.exe` | Run `Get-Command python.exe`, install the requirements with that interpreter and repeat setup. Check that the environment still exists. |
+| HTTP 401 or 403 | Confirm the active provider and re-enter its key. For CLI providers, sign in with the same Windows account. |
+| HTTP 404, 429 or timeout | Check the complete endpoint, model availability, rate limits and quota. For Ollama, confirm the model is installed and the server is running. |
+| Sensitive text or incomplete translation | Remove private values, close code fences and shorten long prompts. The bridge accepts up to 10,000 characters per translation request. Review the original before retrying. |
+| Translation did not send | Look for a draft awaiting review, an edited message or a thread switch. Check the composer and conversation before sending again. |
+| Old result after switching models | The cache is shared. To reset it, stop the bridge first and remove `cache.db`, `cache.db-wal` and `cache.db-shm` together if present. This also resets display preferences, usage and app state. |
+
+For local diagnostics, check `bridge.log` in the installation directory. Review and redact any diagnostic material before sharing it.
+
+## Development and testing
+
+Run from the repository root on Windows. The browser tests need Node.js for the syntax check and Playwright Chromium for the simulated desktop pages.
+
+```powershell
+python -m pip install -r requirements.txt
+python -m pip install playwright
+python -m playwright install chromium
+node --check chat.js
+python -m py_compile translate.py bridge.py launch.py test_chat.py
+python -X utf8 -m unittest test_chat.py -v
+```
+
+The tests use temporary storage, real Windows DPAPI, mocked providers and synthetic app pages. They do not install the companion, restart the live bridge or verify a hosted model's availability. Keep credentials, databases, logs and local screenshots out of contributions.
+
+## License
+
+[MIT](LICENSE) © 2026 ChatTranslate Contributors.
