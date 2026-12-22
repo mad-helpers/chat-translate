@@ -1748,6 +1748,21 @@
   const read = el => (t3 ? listText(el) : el.innerText).replace(/\r/g, '').trim()
   const normalize = s => s.replace(/\s+/g, ' ').trim()
   const widget = special + ',a,[data-slot=context-chip-label]'
+  const widgetAttrSel = '[href],[src],[alt],[source],[data-markdown-copy],[data-beautiful-mention],[data-attachment],[data-command],[data-mention]'
+  const widgetAttrs = ['href', 'src', 'alt', 'source', 'data-markdown-copy', 'data-beautiful-mention', 'data-attachment', 'data-command', 'data-mention']
+  const topWidgets = el => [...el.querySelectorAll(widget)].filter(w => !el.contains(w.parentElement.closest(widget)))
+  function widgetSig(w) {
+    const nodeType = [...w.classList].find(c => c.startsWith('node-')) || ''
+    const attrs = []
+    for (const node of [w, ...w.querySelectorAll(widgetAttrSel)]) {
+      for (const a of widgetAttrs) {
+        const v = node.getAttribute(a)
+        if (v !== null) attrs.push(a + '=' + v)
+      }
+    }
+    return JSON.stringify([w.tagName, nodeType, w.textContent.replace(/\s+/g, ' ').trim(), attrs])
+  }
+  const snapshotWidgets = el => topWidgets(el).map(widgetSig)
   function editableText(el) {
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
     const nodes = []
@@ -1757,11 +1772,10 @@
     }
     return nodes
   }
-  function intact(el, widgets) {
-    const current = el.querySelectorAll(widget)
-    // T3 may recreate a separator on edit. Attachments and other widgets still require identity.
-    return current.length === widgets.length && widgets.every((node, i) =>
-      node === current[i] || (t3 && node.matches('hr') && node.isEqualNode(current[i])))
+  function intact(el, snap) {
+    // Compare top-level widget fingerprints so ProseMirror/Lexical NodeView remounts (e.g. RTL->LTR) stay valid.
+    const current = snapshotWidgets(el)
+    return current.length === snap.length && snap.every((sig, i) => sig === current[i])
   }
   function selectTextNodes(el) {
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
@@ -1806,13 +1820,20 @@
     el.focus()
     const selection = getSelection()
     const isLexical = el.dataset.lexicalEditor === 'true'
+    const isProseMirror = t3 && !!el.pmViewDesc
     if (widgets.length) {
       const nodes = editableText(el)
       if (nodes.length !== text.length) return false
       for (let i = nodes.length - 1; i >= 0; i--) {
-        const node = nodes[i]
-        if (!el.contains(node) || !intact(el, widgets)) return false
+        const curNodes = isLexical ? editableText(el) : nodes
+        const node = curNodes.length === text.length ? curNodes[i] : null
+        if (!node || !el.contains(node) || !intact(el, widgets)) return false
         if (node.data === text[i]) continue
+        // In-place Text.data update lets ProseMirror DOMObserver sync cleanly without Chrome inserting <br> before chips.
+        if (isProseMirror && !text[i].includes('\n')) {
+          node.data = text[i]
+          continue
+        }
         selection.setBaseAndExtent(node, 0, node, node.length)
         const ok = isLexical ? await pasteIntoSelection(el, text[i]) : document.execCommand('insertText', false, text[i])
         if (!ok) return false
@@ -1858,7 +1879,7 @@
   }
 
   async function send(el, button, key) {
-    const widgets = [...el.querySelectorAll(widget)]
+    const widgets = snapshotWidgets(el)
     const original = read(el)
     const before = widgets.length ? editableText(el).map(n => n.data) : original
     const source = widgets.length ? before.join('\n⟦P⟧\n') : before
@@ -1949,7 +1970,7 @@
     if (!sending && (!value || (hasWidget ? !source : /^[/@]/.test(value)) ||
         (!replyEn.checked && !needsEnTranslation(source)) ||
         draft && draft.el === el && draft.after === value && draft.valid && intact(el, draft.widgets))) {
-      if (!sending && value) { baseline = false; lastSendAt = Date.now() }
+      if (!sending && value) { baseline = false; lastSendAt = Date.now(); status.textContent = '' }
       return
     }
     e.preventDefault()

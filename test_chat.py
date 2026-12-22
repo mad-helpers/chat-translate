@@ -763,12 +763,95 @@ class Chat(unittest.TestCase):
             page.evaluate('finish()')
             page.wait_for_function('sent.length===2', timeout=2500)
             self.assertEqual(edit.locator('hr').get_attribute('source'), '---')
+            # T3 ProseMirror remounts React NodeView citation chips (and empties old detached wrappers) on RTL->LTR flip.
+            page.evaluate("""() => {
+              el.innerHTML = '<p dir="rtl"><span class="react-renderer node-composer-citation" contenteditable="false"><a data-markdown-copy="[Assistant quote](t3-citation://v1/p/t/m?text=quote1)" href="#cite-1">quote1</a></span>  سلام اول</p><p dir="rtl"><span class="react-renderer node-composer-citation" contenteditable="false"><a data-markdown-copy="[Assistant quote](t3-citation://v1/p/t/m?text=quote2)" href="#cite-2">quote2</a></span> سلام دوم</p>'
+              const prevOnInput = el.oninput
+              el.oninput = () => {
+                prevOnInput?.()
+                setTimeout(() => {
+                  for (const chip of el.querySelectorAll('.node-composer-citation')) {
+                    const clone = chip.cloneNode(true)
+                    chip.replaceWith(clone)
+                    chip.replaceChildren()
+                  }
+                }, 10)
+              }
+            }""")
+            edit.press('Enter')
+            page.evaluate('finish()')
+            page.wait_for_function('sent.length===3', timeout=2500)
+            self.assertEqual(page.locator('#status').inner_text(), '')
+            self.assertIn('Hello', page.evaluate('sent[2]'))
+            self.assertEqual(edit.locator('.node-composer-citation').count(), 2)
+            # Genuine widget removal during translation must STILL abort, and a subsequent English send clears the status.
+            page.evaluate("""() => {
+              el.innerHTML = '<p><span class="react-renderer node-composer-citation" contenteditable="false"><a data-markdown-copy="[Assistant quote](t3-citation://v1/p/t/m?text=quote1)" href="#cite-1">quote1</a></span> سلام</p>'
+            }""")
+            edit.press('Enter')
+            page.evaluate("""() => {
+              el.querySelector('.node-composer-citation').remove()
+              finish()
+            }""")
+            page.wait_for_timeout(120)
+            self.assertEqual(page.evaluate('sent.length'), 3)
+            self.assertIn('not sent', page.locator('#status').inner_text())
+            edit.fill('Plain English follow-up')
+            page.locator('button[type=submit]').click()
+            page.wait_for_function('sent.length===4', timeout=2500)
+            self.assertEqual(page.locator('#status').inner_text(), '')
             # A different conversation must never receive the pending translation.
             edit.fill('سلام again')
             edit.press('Enter')
             page.evaluate("location.hash='another-thread'; el.innerText='Other draft'; chatTranslationTick(); finish()")
             self.assertEqual(edit.inner_text(), 'Other draft')
-            self.assertEqual(page.evaluate('sent.length'), 2)
+            self.assertEqual(page.evaluate('sent.length'), 4)
+            page.close()
+            # Antigravity Lexical: remounting a DecoratorNode & replacing sibling text nodes during async paste still succeeds.
+            ag_page = browser.new_page()
+            ag_page.set_content("""<div data-testid="agent-input-box">
+              <div data-lexical-editor="true" aria-label="Message input" contenteditable="true"></div>
+              <button aria-label="Send" type="submit">Send</button></div>""")
+            ag_page.evaluate("""() => {
+              const el = window.agEl = document.querySelector('[contenteditable]')
+              window.agSent = []
+              window.translateText = data => {
+                const [id,,,text] = JSON.parse(data)
+                window.agFinish = () => chatResult(id, text.replaceAll('سلام', 'Hello'), '')
+              }
+              document.querySelector('button[aria-label="Send"]').onclick = () => agSent.push(el.innerText)
+              el.addEventListener('paste', e => {
+                e.preventDefault()
+                const txt = e.clipboardData.getData('text/plain')
+                const sel = getSelection()
+                const node = sel.anchorNode
+                if (node && node.nodeType === 3) {
+                  setTimeout(() => {
+                    node.data = txt
+                    // Simulate Lexical reconciling a sibling DecoratorNode & text node between paste steps.
+                    for (const dec of el.querySelectorAll('[data-lexical-decorator]')) {
+                      const clone = dec.cloneNode(true)
+                      dec.replaceWith(clone)
+                      dec.replaceChildren()
+                    }
+                    const firstText = el.querySelector('p:first-child span[data-lexical-text]')?.firstChild
+                    if (firstText && firstText !== node) firstText.replaceWith(document.createTextNode(firstText.data))
+                  }, 15)
+                }
+              })
+            }""")
+            ag_page.evaluate('models=>(' + script + ')("Antigravity", models)', MODELS)
+            ag_page.locator('#power').click()
+            ag_page.evaluate("""() => {
+              agEl.innerHTML = '<p dir="rtl"><span data-lexical-decorator="true" contenteditable="false"><span data-beautiful-mention="@chat.js">@chat.js</span></span><span data-lexical-text="true"> سلام اول</span></p><p dir="rtl"><span data-lexical-decorator="true" contenteditable="false"><span data-beautiful-mention="@bridge.py">@bridge.py</span></span><span data-lexical-text="true"> سلام دوم</span></p>'
+            }""")
+            ag_page.locator('[contenteditable=true]').press('Enter')
+            ag_page.evaluate('agFinish()')
+            ag_page.wait_for_function('agSent.length===1', timeout=3000)
+            self.assertEqual(ag_page.locator('#status').inner_text(), '')
+            self.assertIn('@chat.js', ag_page.evaluate('agSent[0]'))
+            self.assertIn('@bridge.py', ag_page.evaluate('agSent[0]'))
+            self.assertEqual(ag_page.evaluate('agSent[0]').count('Hello'), 2)
             browser.close()
 
     def test_chat(self):
