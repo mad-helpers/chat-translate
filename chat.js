@@ -628,6 +628,7 @@
     if (t3) return 't3:' + (url.hash || url.pathname).split('?')[0].replace(/\/+$/, '')
     return 'ag:' + url.pathname.replace(/\/+$/, '')
   }
+  const isChatThread = key => !t3 || !/^t3:#\/(?:settings|usage)(?:\/|$|\?)/i.test(key)
   let thread = threadKey()
   let running = null
 
@@ -1965,15 +1966,15 @@
       pendingEmpty.delete(node)
       lastRenderedId = id
       const old = remembered.get(id)
-      const unseenOnKnown = baseline && knownThread && seenIds.size > 0 && !seenIds.has(id)
+      const unseenOnKnown = baseline && knownThread && refAnchor >= 0 && i > refAnchor && !seenIds.has(id)
       const fresh = unseenOnKnown || (!baseline && (wasEmpty || !!prev || (old ? old !== message.text :
         (refAnchor >= 0 ? i > refAnchor : seenIds.size === 0 && i === nodes.length - 1))))
       const row = addRow(message, fresh, id)
       row.final = t3 ? node.classList.contains('pb-4') : i === nodes.length - 1
       if (remembered.size >= 300) remembered.delete(remembered.keys().next().value)
       remembered.set(id, message.text)
-      // Only record/refresh IDs at or below refAnchor (or baseline) so scrolling up doesn't evict newest bottom IDs.
-      if (baseline || refAnchor < 0 || i >= refAnchor) {
+      // Only record/refresh IDs at or below refAnchor (or first-time baseline) so old history never evicts newest IDs.
+      if ((!knownThread && baseline) || (refAnchor >= 0 && i >= refAnchor) || seenIds.size === 0) {
         if (seenIds.has(id)) seenIds.delete(id)
         else sawNew = true
         seenIds.add(id)
@@ -1981,8 +1982,8 @@
       if (!restoreCached(row, message)) hydrateFromDisk(row, message)
       dirty = true
     })
-    if (lastRenderedId && (baseline || refAnchor >= 0 || seenIds.size === 0)) tail = lastRenderedId
-    if (sawNew && keys.length) saveView(thread)
+    if (lastRenderedId && ((!knownThread && baseline) || refAnchor >= 0 || seenIds.size === 0)) tail = lastRenderedId
+    if (sawNew && keys.length && isChatThread(thread)) saveView(thread)
     baseline = false
     if (dirty) render()
     pump()
@@ -1994,13 +1995,14 @@
       globalThis.removeChatTranslate?.()
       return
     }
-    const boxes = Array.from(document.querySelectorAll(composer)).filter(b => b.querySelector(editor) && b.getClientRects().length)
-    const box = boxes.find(b => b.contains(document.activeElement)) || boxes.find(b => b === activeBox) || boxes[0]
     const next = threadKey()
+    const chatRoute = isChatThread(next)
+    const boxes = chatRoute ? Array.from(document.querySelectorAll(composer)).filter(b => b.querySelector(editor) && b.getClientRects().length) : []
+    const box = boxes.find(b => b.contains(document.activeElement)) || boxes.find(b => b === activeBox) || boxes[0]
     const threadChanged = next !== thread
     if (box !== activeBox || threadChanged) {
       if (threadChanged) {
-        saveView(thread)
+        if (isChatThread(thread)) saveView(thread)
         thread = next
         loadView(thread)
         remembered.clear()
@@ -2014,7 +2016,7 @@
     } else if (route !== location.href) {
       route = location.href
     }
-    if (!box) return
+    if (!box || !chatRoute) return
     if (!host.isConnected) {
       box.querySelector('#chat-translate-desktop')?.remove()
       box.prepend(host)

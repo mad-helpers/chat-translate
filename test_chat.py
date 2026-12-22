@@ -439,6 +439,42 @@ class Chat(unittest.TestCase):
                     self.assertIn('تموم شد', page.locator('main').inner_text())
                     self.assertEqual(page.evaluate('calls.length'), calls_before_switch)
 
+                    # Returning from another route (like #/usage) with old unseen messages ABOVE a known message
+                    # must NOT waste quota translating old history, while a genuinely NEW message below it DOES translate.
+                    if app == 't3code':
+                        page.evaluate("location.hash='#/usage';advance()")
+                        self.assertFalse(any(s.get('thread') == 't3:#/usage' for s in page.evaluate('saved')))
+                        self.assertEqual(page.evaluate('calls.length'), calls_before_switch)
+                    else:
+                        page.evaluate("history.replaceState(null,'','/c/other');document.querySelector('main').replaceChildren();advance()")
+                    page.evaluate("""app => {
+                      if (app === 't3code') location.hash = '#/proj/chat-a'
+                      else history.replaceState(null, '', '/c/chat-a')
+                      document.querySelector('main').replaceChildren()
+                      add(901, 'Ancient unrecorded message above known row')
+                      add(5, 'Done')
+                      add(999, 'Brand new reply arrived while away', true)
+                      advance()
+                    }""", app)
+                    self.assertEqual(page.evaluate('calls.length'), calls_before_switch + 1)
+                    self.assertEqual(page.evaluate('calls.at(-1)[3]'), 'Brand new reply arrived while away')
+                    page.evaluate("complete('پاسخ جدید هنگام نبودن')")
+                    calls_before_switch = page.evaluate('calls.length')
+                    # Returning when scrolled strictly to old unrecorded history (no known anchor in view) makes 0 calls.
+                    page.evaluate("""app => {
+                      if (app === 't3code') location.hash = '#/proj/other'
+                      else history.replaceState(null, '', '/c/other')
+                      advance()
+                      if (app === 't3code') location.hash = '#/proj/chat-a'
+                      else history.replaceState(null, '', '/c/chat-a')
+                      document.querySelector('main').replaceChildren()
+                      add(902, 'Old scrolled top message')
+                      advance()
+                    }""", app)
+                    self.assertEqual(page.evaluate('calls.length'), calls_before_switch)
+                    # Restore known message 5 before full restart test below.
+                    page.evaluate("document.querySelector('main').replaceChildren();add(5,'Done');advance()")
+
                     # Simulate full restart from snapshot.
                     snap = page.evaluate("""() => {
                       const appState = saved.findLast(x => x.appState)?.appState || {on:true,provider:'OpenRouter',mode:'smart',uiLang:'en',targetLang:'fa'}
