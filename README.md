@@ -47,7 +47,7 @@ The toolbar runs inside the desktop app. A Python bridge handles translation and
 - Windows 10 or 11 and Python 3.10+ with `python.exe`, `pythonw.exe` and pip. Keep the chosen Python installation available after setup.
 - One or both desktop apps at their standard per-user paths below. The bridge checks executable paths and relies on the apps' current page structure.
 - One working provider. Hosted services can require an account, API key and paid quota. Local CLI providers require a compatible CLI and its own sign-in.
-- [Runtime dependencies](requirements.txt) include Requests, psutil, pywin32 and websockets 15 or later. The bridge uses the [explicit WebSocket proxy setting](https://websockets.readthedocs.io/en/stable/project/changelog.html) for local connections.
+- [Runtime dependencies](requirements.txt) include Requests, psutil, pywin32, `markdown-it-py` (used for background reply pre-translation) and websockets 15 or later. The bridge uses the [explicit WebSocket proxy setting](https://websockets.readthedocs.io/en/stable/project/changelog.html) for local connections.
 
 | Desktop app | Expected executable |
 | --- | --- |
@@ -70,7 +70,7 @@ The toolbar runs inside the desktop app. A Python bridge handles translation and
 ### What the installer changes
 
 - Copies and verifies the four runtime files in `%LOCALAPPDATA%\ChatTranslate`. The bridge runs from that directory. Editing a clone does not update the installed copy.
-- Creates both desktop shortcuts and registers the **ChatTranslate** value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. The bridge starts at sign-in and waits for supported windows.
+- Creates both desktop shortcuts and registers the **ChatTranslate** logon scheduled task (with a 5-minute watchdog; falls back to `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` if task registration is unavailable). The bridge starts at sign-in and waits for supported windows.
 - Adds `--remote-debugging-address=127.0.0.1 --remote-debugging-port=0` to matching standard shortcuts on the desktop, in the user's Start menu and among pinned taskbar shortcuts. Shortcuts with existing debugging options are skipped. Keep the printed **Patched** paths for removal.
 - Restarts the installed bridge. Re-run the same commands to update after finishing any in-flight translations. Existing settings and cache are retained. If you use a virtual environment, keep it in place and activate it again before updating.
 
