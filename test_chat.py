@@ -865,6 +865,67 @@ class Chat(unittest.TestCase):
             self.assertEqual(ag_page.evaluate('agSent[0]').count('Hello'), 2)
             browser.close()
 
+    def test_switch_during_send(self):
+        script = re.sub(r"mode\s*:\s*'closed'", "mode:'open'", Path('chat.js').read_text(encoding="utf8"))
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            for app in ("t3code", "Antigravity"):
+                with self.subTest(app=app):
+                    page = browser.new_page()
+                    page.set_default_timeout(3500)
+                    t3 = app == "t3code"
+                    start = "/#/proj/thread-first" if t3 else "/c/thread-first"
+                    row = ('<div role="button" data-testid="sidebar-row-card" data-sidebar-row="proj:thread-next"><span>Next</span></div>'
+                           if t3 else '<div data-testid="conversation-row-sidebar"><a href="/c/thread-next"><span>Next</span></a></div>')
+                    html = row.replace("thread-next", "thread-other").replace("Next", "Other") + row + """<form data-chat-composer-form data-testid="agent-input-box">
+                      <div contenteditable="true" data-testid="composer-editor" data-lexical-editor="true" aria-label="Message input"></div>
+                      <button type="submit" aria-label="Send">Send</button></form>"""
+                    page.route("**/*", lambda route: route.fulfill(body=html, content_type="text/html"))
+                    page.goto("http://127.0.0.1" + start)
+                    page.evaluate("""() => {
+                      window.log = []
+                      window.ed = document.querySelector('[contenteditable]')
+                      window.translateText = raw => {
+                        const [id] = JSON.parse(raw)
+                        window.finish = error => chatResult(id, error ? '' : 'Check this.', error || '')
+                      }
+                      document.querySelector('form').onsubmit = e => {
+                        e.preventDefault()
+                        log.push([location.pathname + location.hash, ed.innerText])
+                        ed.innerText = ''
+                      }
+                      for (const row of document.querySelectorAll('[data-sidebar-row],a')) row.onclick = e => {
+                        e.preventDefault()
+                        log.push(row.textContent)
+                        history.pushState(null, '', location.href.replace('thread-first','thread-next'))
+                        ed.innerText = 'Unrelated draft'
+                      }
+                    }""")
+                    page.evaluate('([app,models])=>(' + script + ')(app,models)', [app, MODELS])
+                    page.get_by_role('button', name='Translate off').click()
+                    edit = page.locator('[contenteditable]')
+                    for scenario in ('error', 'edited', 'send'):
+                        edit.fill('بررسی کن' if scenario != 'send' else 'لطفاً بررسی کن')
+                        if scenario == 'error':
+                            edit.press('Enter')
+                        else:
+                            page.locator('button[type=submit]').click()
+                        page.get_by_text('Other', exact=True).click()
+                        page.get_by_text('Next', exact=True).click()
+                        self.assertEqual(page.evaluate('log'), [])
+                        if scenario == 'edited':
+                            edit.fill('Edited')
+                        page.evaluate("finish('timeout')" if scenario == 'error' else "finish()")
+                        if scenario != 'send':
+                            page.wait_for_timeout(120)
+                            self.assertEqual(page.evaluate('log'), [])
+                            self.assertEqual(edit.inner_text(), 'Edited' if scenario == 'edited' else 'بررسی کن')
+                    page.wait_for_function('log.length === 2')
+                    self.assertEqual(page.evaluate('log'), [[start, 'Check this.'], 'Next'])
+                    self.assertEqual(edit.inner_text(), 'Unrelated draft')
+                    page.close()
+            browser.close()
+
     def test_background_thread_pretranslate(self):
         # 1) Markdown-to-DOM block encoder parity (bold, code, file:// links, prose links, code fences, <code> markers).
         md = (
@@ -884,11 +945,12 @@ class Chat(unittest.TestCase):
         # 2) T3 Code statev2.sqlite watermark + new completed message detection (ignores old & streaming=1).
         t3_db = tr_mod.PRIVATE / "statev2.sqlite"
         con = sqlite3.connect(t3_db)
+        self.addCleanup(con.close)
         con.execute(
             "CREATE TABLE orchestration_v2_projection_messages ("
             "message_id TEXT PRIMARY KEY, thread_id TEXT, role TEXT, streaming INTEGER, updated_at TEXT, payload_json TEXT)"
         )
-        tid = "d86dda95-b85c-4110-a933-482c2891b1e1"
+        tid = "thread-11111111"
         con.execute(
             "INSERT INTO orchestration_v2_projection_messages VALUES(?,?,?,?,?,?)",
             ("m-old", tid, "assistant", 0, "2026-12-22T10:00:00Z", json.dumps({"text": "Old history"})),
@@ -908,6 +970,14 @@ class Chat(unittest.TestCase):
             )
             con.commit()
             self.assertEqual(bridge._bg_new_messages("t3code", tid, wm, seen), [("m-done", "All **done** now.")])
+            seen.add("m-done")
+            for i in range(10):
+                con.execute("INSERT INTO orchestration_v2_projection_messages VALUES(?,?,?,?,?,?)",
+                            (f"m{i}", tid, "assistant", 0, f"2026-12-22T10:03:{i:02}Z", json.dumps({"text": "Next"})))
+            con.commit()
+            self.assertEqual(len(bridge._bg_new_messages("t3code", tid, wm, seen)), 8)
+            seen.update(f"m{i}" for i in range(9))
+            self.assertEqual(bridge._bg_new_messages("t3code", tid, wm, seen), [("m9", "Next")])
         con.close()
 
         # 3) Antigravity transcript_full.jsonl watermark + new DONE PLANNER_RESPONSE detection.
@@ -971,7 +1041,7 @@ class Chat(unittest.TestCase):
             }""")
             self.assertTrue(any(s.get('type') == 'watch' and 'thread-11111111' in s.get('thread', '') for s in page.evaluate('saved')))
             # Simulate bridge.py pre-translating thread-11111111 in background and seeding cache via chatCacheSeed.
-            page.evaluate("chatCacheSeed(['fa', [['Reply while away', 'پاسخ هنگام نبودن']]])")
+            page.evaluate("chatCacheSeed(['fa', [['Reply while away', 'پاسخ هنگام نبودن'], ['See ⟦S⟧docs⟦E⟧.', 'ببینید ⟦S⟧راهنما⟦E⟧.']]])")
             calls_before = page.evaluate('calls.length')
             # Switch back to thread-11111111: new reply MUST be ready immediately with 0 API calls!
             page.evaluate("""() => {
@@ -979,11 +1049,17 @@ class Chat(unittest.TestCase):
               document.querySelector('main').replaceChildren()
               addMsg('m1', 'Initial message')
               addMsg('m3', 'Reply while away')
+              const p = document.createElement('p')
+              p.innerHTML = 'See <a href="https://example.org"><span class="whitespace-nowrap"><span aria-hidden="true"><img alt="" src="data:,"></span>d</span><span>ocs</span></a>.'
+              document.querySelector('main').lastChild.firstChild.append(p)
               bump(2000); chatTranslationTick()
             }""")
             self.assertEqual(page.evaluate('calls.length'), calls_before)
             page.get_by_role('button', name='Show translation', exact=True).last.click()
             self.assertIn('پاسخ هنگام نبودن', page.locator('main').inner_text())
+            self.assertIn('راهنما', page.locator('main a').inner_text())
+            self.assertEqual(page.locator('main a img').count(), 1)
+            self.assertEqual(page.evaluate('calls.length'), calls_before)
             browser.close()
 
     def test_chat(self):

@@ -438,19 +438,21 @@ def _bg_new_messages(app: str, thread_id: str, watermark: str | int, seen: set[s
                 rows = con.execute(
                     "SELECT message_id, payload_json FROM orchestration_v2_projection_messages "
                     "WHERE thread_id=? AND role='assistant' AND streaming=0 AND updated_at>=? "
-                    "ORDER BY updated_at ASC LIMIT 8",
+                    "ORDER BY updated_at ASC, message_id",
                     (thread_id, str(watermark or "")),
-                ).fetchall()
+                )
+                out = []
+                for mid, pjson in rows:
+                    if mid in seen:
+                        continue
+                    text = (json.loads(pjson).get("text") or "").strip()
+                    if text:
+                        out.append((mid, text))
+                        if len(out) == 8:
+                            break
+                return out
             finally:
                 con.close()
-            out = []
-            for mid, pjson in rows:
-                if mid in seen:
-                    continue
-                text = (json.loads(pjson).get("text") or "").strip()
-                if text:
-                    out.append((mid, text))
-            return out
         except (sqlite3.Error, ValueError, KeyError):
             return []
     path = _ag_transcript_path(thread_id)

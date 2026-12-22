@@ -33,6 +33,7 @@
       collapse: 'Collapse translator bar', expand: 'Expand translator bar',
       settings: 'Settings', settingsTitle: 'Translator Settings', close: 'Close',
       translating: 'Translating…', translatingMsg: 'Translating prompt…',
+      switchPending: 'Switching after send…',
       rowIdle: 'Translate', rowQueued: 'Queued', rowBusy: 'Translating…',
       rowFailed: 'Retry', rowShowOrig: 'Show original', rowShowTr: 'Show translation',
       noReply: 'No reply found',
@@ -70,6 +71,7 @@
       collapse: '收起翻译栏', expand: '展开翻译栏',
       settings: '设置', settingsTitle: '翻译设置', close: '关闭',
       translating: '翻译中…', translatingMsg: '正在翻译消息…',
+      switchPending: '发送后切换对话…',
       rowIdle: '翻译', rowQueued: '排队中', rowBusy: '翻译中…',
       rowFailed: '重试', rowShowOrig: '查看原文', rowShowTr: '查看译文',
       noReply: '未找到回复',
@@ -107,6 +109,7 @@
       collapse: 'جمع کردن نوار مترجم', expand: 'باز کردن نوار مترجم',
       settings: 'تنظیمات', settingsTitle: 'تنظیمات مترجم', close: 'بستن',
       translating: 'در حال ترجمه…', translatingMsg: 'در حال ترجمهٔ پیام…',
+      switchPending: 'بعد از ارسال، گفتگو عوض می‌شود…',
       rowIdle: 'ترجمه', rowQueued: 'در صف ترجمه', rowBusy: 'در حال ترجمه…',
       rowFailed: 'تلاش مجدد', rowShowOrig: 'نمایش اصل', rowShowTr: 'نمایش ترجمه',
       noReply: 'پاسخی پیدا نشد',
@@ -144,6 +147,7 @@
       collapse: 'Contraer barra', expand: 'Expandir barra',
       settings: 'Ajustes', settingsTitle: 'Ajustes del traductor', close: 'Cerrar',
       translating: 'Traduciendo…', translatingMsg: 'Traduciendo mensaje…',
+      switchPending: 'Cambiando de chat tras el envío…',
       rowIdle: 'Traducir', rowQueued: 'En cola', rowBusy: 'Traduciendo…',
       rowFailed: 'Reintentar', rowShowOrig: 'Ver original', rowShowTr: 'Ver traducción',
       noReply: 'No se encontró respuesta',
@@ -639,6 +643,9 @@
   let on = false, collapsed = false, sending = false, replay = false, generation = 0, seq = 0, storeSeq = 0
   let activeBox, route = location.href, draft, baseline = true, baselineCount = 0, baselineSettleAt = Date.now(), lastSendAt = 0, lastTickAt = 0
   let settleTimer = null
+  let pendingSend = null
+  const threadRow = t3 ? '[data-testid="sidebar-row-card"][data-sidebar-row]' : '[data-testid="conversation-row-sidebar"] a[href^="/c/"]'
+  const rowKey = row => t3 ? row.dataset.sidebarRow : row.getAttribute('href')
 
   function threadKey() {
     const url = new URL(location.href)
@@ -820,7 +827,6 @@
     restore.setAttribute('aria-label', tr('restoreBtn'))
     settingsBtn.title = tr('settings')
     settingsBtn.setAttribute('aria-label', tr('settings'))
-    miniBusy.querySelector('.mini-label').textContent = tr('translating')
     $('#dlg-title').textContent = tr('settingsTitle')
     dlgClose.title = tr('close')
     dlgClose.setAttribute('aria-label', tr('close'))
@@ -1071,6 +1077,7 @@
     collapse.title = cLabel
     collapse.setAttribute('aria-label', cLabel)
     miniBusy.hidden = !(collapsed && on && (sending || running?.epoch === generation))
+    miniBusy.querySelector('.mini-label').textContent = tr(pendingSend?.destination ? 'switchPending' : 'translating')
     power.textContent = on ? tr('on') : tr('off')
     power.setAttribute('aria-pressed', String(on))
     provider.disabled = sending
@@ -1113,6 +1120,7 @@
       draft = null
     }
     sending = false
+    pendingSend = null
     running = null
     status.textContent = ''
     baseline = true
@@ -1309,6 +1317,9 @@
       }
       if (node.nodeType !== 1 || node.hasAttribute('data-chat-fa')) return ''
       if (node !== el && !node.hasAttribute('data-chat-source')) {
+        // T3 adds a decorative favicon that isn't in the background reader's Markdown.
+        if (t3 && node.matches('span[aria-hidden="true"]') && node.closest('a[href]') &&
+            !node.textContent.trim() && node.querySelector('img,svg')) return ''
         if (node.matches(special) || !node.matches('a,strong,b,em,i,s,del,mark,ol,ul,li,p,blockquote,span,div,u,small,sub,sup') ||
             node.matches('a') && (/^(?:command|file|vscode|t3code):/i.test(node.protocol) || /^(?:https?:\/\/|www\.|[/@])/.test(node.textContent.trim()))) {
           return marker('B', node)
@@ -1917,6 +1928,7 @@
     if (!source || (widgets.length && before.some(t => t.includes('⟦P⟧')))) return
     draft = null
     const epoch = generation, here = thread
+    const job = pendingSend = {}
     sending = true
     render()
     status.textContent = tr('translatingMsg')
@@ -1983,13 +1995,32 @@
       const submitBtn = (button?.isConnected && !button.disabled && activeBox.contains(button)) ? button : findSendButton(activeBox)
       if (submitBtn && !key?.ctrlKey && !key?.metaKey) submitBtn.click()
       else el.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, ...key}))
+      if (job.destination) setTimeout(() => {
+        if (events.signal.aborted || epoch !== generation || here !== threadKey() || sending) return
+        Array.from(document.querySelectorAll(threadRow)).find(row => rowKey(row) === job.destination)?.click()
+      }, 0)
     } catch (e) {
       if (epoch === generation) status.textContent = `${reason(e)} — ${tr('notSent')}`
     } finally {
       replay = false
-      if (epoch === generation) { sending = false; render() }
+      if (epoch === generation) { pendingSend = null; sending = false; render() }
     }
   }
+
+  // Keep the originating composer and its paste selection until the host receives the send.
+  function deferSwitch(e) {
+    if (!pendingSend || replay || thread !== threadKey() || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+    if (e.type === 'keydown' ? e.key !== 'Enter' && !(t3 && e.key === ' ') : e.button !== 0) return
+    const row = e.target.closest?.(threadRow)
+    if (!row || e.target.closest('button,a,[role=button],input,textarea,[role=menuitem]') !== row) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    if (e.type === 'mousedown') return
+    pendingSend.destination = rowKey(row)
+    status.textContent = tr('switchPending')
+    render()
+  }
+  for (const event of ['mousedown', 'click', 'keydown']) window.addEventListener(event, deferSwitch, options)
 
   function intercept(e) {
     if (!on || replay || host.contains(e.target) || !activeBox?.contains(e.target)) return
