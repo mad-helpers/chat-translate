@@ -1,10 +1,25 @@
 # ChatTranslate
 
-A Windows companion for bilingual conversations in **T3 Code** and **Antigravity**.
+**Talk to your coding agent in your own language.**
 
-## Overview
+ChatTranslate puts translation inside **T3 Code** and **Antigravity** on Windows. Describe what you want to build, review the English prompt if you like, and read the agent’s reply in any language your model supports. Switch back to the original whenever you need the exact wording.
 
-Write a prompt in your own language and press Enter or Send. ChatTranslate can turn the prompt into an English draft, ask the assistant to reply in English, and display a translation alongside the original conversation. The reply instruction preserves the language you requested for deliverables.
+[![ChatTranslate demo showing a Spanish prompt, its English draft and the translated reply](docs/chattranslate.gif)](https://github.com/mad-helpers/chat-translate/releases/download/v1.0.1/ChatTranslate.mp4)
+
+[Download the 36-second film · MP4, 1080p](https://github.com/mad-helpers/chat-translate/releases/download/v1.0.1/ChatTranslate.mp4) · [Install on Windows](#installation-and-windows-auto-start) · [Choose a provider](#providers) · [Privacy](#security-and-privacy-architecture)
+
+## From idea to working code
+
+Imagine you’re building a settings page. You type *Añade un modo oscuro y recuerda mi elección.* Your agent gets *Add dark mode and remember my choice.* When it explains where the preference lives, you can read the reply in Spanish while `localStorage` stays exactly as written.
+
+| In T3 Code | In Antigravity |
+| --- | --- |
+| [![English draft ready for review in T3 Code](docs/t3-code-review.webp)](docs/t3-code-review.webp) | [![Translated Spanish reply with inline code in Antigravity](docs/antigravity-reply.webp)](docs/antigravity-reply.webp) |
+| [See the Spanish prompt](docs/t3-code-prompt.webp) | [Explore language and provider settings](docs/translator-settings.webp) |
+
+The film and screenshots use the ChatTranslate controls in isolated copies of the app layouts. All messages are fictional.
+
+For vibe coders and developers working through long agent sessions, **Smart** mode translates new replies in the background. **Manual** mode lets you spend provider quota only on the replies you choose. Both reuse cached translations locally. The English reply instruction asks the agent to keep deliverables in the language you requested.
 
 The toolbar runs inside the desktop app. A Python bridge handles translation and storage. Installation leaves the app binaries untouched and changes how Windows starts the apps.
 
@@ -15,7 +30,7 @@ The toolbar runs inside the desktop app. A Python bridge handles translation and
 - **Four interface languages** — English, 中文, فارسی and Español. Choose the interface and the chat language independently.
 - **Any target language your model supports** — use a preset for Persian, Chinese or Spanish, or enter a language such as Japanese, French, Arabic or Hebrew. Recognized right-to-left languages use RTL layout and bidirectional isolation for Latin text, numbers and code.
 - **Settings popup** — manage OpenRouter, NVIDIA Build, custom OpenAI-compatible endpoints and local Codex or Antigravity CLI models from the gear button.
-- **Background sending** — switching to another window during translation does not cancel the send. Editing the message or changing threads cancels it. Draft review lets you check the English translation or use **Restore draft** before sending.
+- **Background sending** — you can switch windows while the original conversation stays open. T3 Code can turn a dashed line into a list or horizontal rule. ChatTranslate accounts for that formatting when checking the translated draft. Editing the message or changing conversations cancels the send. Use **Restore draft** to return to the original before sending.
 - **Collapsible toolbar** — the drawer button reduces the toolbar to a compact control. **Translating…** appears while a translation is running.
 - **Reversible replies** — switch between original and translated text. The renderer reuses the app's links, code, images, math and controls. A local cache saves translated blocks and per-thread display choices.
 

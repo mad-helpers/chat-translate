@@ -630,6 +630,59 @@ class Chat(unittest.TestCase):
                     page.close()
             browser.close()
 
+    def test_background_rich_draft(self):
+        script = re.sub(r"mode\s*:\s*'closed'", "mode:'open'", Path('chat.js').read_text(encoding="utf8"))
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            page = browser.new_page()
+            page.set_content("""<form data-chat-composer-form>
+              <div data-testid="composer-editor" contenteditable="true"></div>
+              <button type="submit">Send</button></form>""")
+            page.evaluate("""() => {
+              const el = window.el = document.querySelector('[contenteditable]')
+              window.sent = []
+              window.translateText = data => {
+                const [id,,,text] = JSON.parse(data)
+                window.finish = () => chatResult(id, text.replace('سلام', 'Hello'), '')
+              }
+              document.querySelector('form').onsubmit = e => { e.preventDefault(); sent.push(el.innerText) }
+              el.oninput = () => {
+                // T3's rich editor reparses dashed lines as lists and remounts horizontal rules.
+                for (const p of el.querySelectorAll('p')) {
+                  if (p.innerText === '- - - -') p.outerHTML = '<ul><li marker="-"><p>- - -</p></li></ul>'
+                }
+                for (const hr of el.querySelectorAll('hr')) hr.replaceWith(hr.cloneNode())
+              }
+            }""")
+            page.evaluate('models=>(' + script + ')("t3code", models)', MODELS)
+            page.locator('#power').click()
+            edit = page.locator('[contenteditable=true]')
+            page.evaluate("el.innerHTML='<p>سلام</p><p>- - - -</p><p>More details</p>'")
+            edit.press('Enter')
+            page.evaluate("""() => {
+              document.hasFocus = () => false
+              Object.defineProperty(document, 'hidden', {value:true})
+              document.dispatchEvent(new Event('visibilitychange'))
+              finish()
+            }""")
+            page.locator('#restore').wait_for(state='visible', timeout=2500)
+            self.assertEqual(page.locator('#status').inner_text(), '')
+            self.assertEqual(page.evaluate('sent.length'), 1)
+            self.assertEqual(edit.locator('li').get_attribute('marker'), '-')
+            self.assertIn('Hello', page.evaluate('sent[0]'))
+            page.evaluate("""el.innerHTML='<p>سلام</p><hr source="---" contenteditable="false"><p>Details</p>'""")
+            edit.press('Enter')
+            page.evaluate('finish()')
+            page.wait_for_function('sent.length===2', timeout=2500)
+            self.assertEqual(edit.locator('hr').get_attribute('source'), '---')
+            # A different conversation must never receive the pending translation.
+            edit.fill('سلام again')
+            edit.press('Enter')
+            page.evaluate("location.hash='another-thread'; el.innerText='Other draft'; chatTranslationTick(); finish()")
+            self.assertEqual(edit.inner_text(), 'Other draft')
+            self.assertEqual(page.evaluate('sent.length'), 2)
+            browser.close()
+
     def test_chat(self):
         with sync_playwright() as pw:
             browser = pw.chromium.launch()

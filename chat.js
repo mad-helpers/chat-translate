@@ -1674,7 +1674,14 @@
     if (!row.visible || row.state !== 'ready') toggle(row)
   }
 
-  const read = el => el.innerText.replace(/\r/g, '').trim()
+  // T3 turns dashed lines into lists. The Markdown marker moves out of innerText.
+  function listText(node) {
+    if (node.nodeType === 3) return node.data
+    const marker = node.matches?.('li[marker]') ? node.getAttribute('marker') + ' ' : ''
+    if (!node.querySelector?.('li[marker]')) return marker + (node.innerText ?? '')
+    return marker + Array.from(node.childNodes, listText).join('\n')
+  }
+  const read = el => (t3 ? listText(el) : el.innerText).replace(/\r/g, '').trim()
   const normalize = s => s.replace(/\s+/g, ' ').trim()
   const widget = special + ',a,[data-slot=context-chip-label]'
   function editableText(el) {
@@ -1688,7 +1695,9 @@
   }
   function intact(el, widgets) {
     const current = el.querySelectorAll(widget)
-    return current.length === widgets.length && widgets.every((node, i) => node === current[i])
+    // T3 may recreate a separator on edit. Attachments and other widgets still require identity.
+    return current.length === widgets.length && widgets.every((node, i) =>
+      node === current[i] || (t3 && node.matches('hr') && node.isEqualNode(current[i])))
   }
   function selectTextNodes(el) {
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
