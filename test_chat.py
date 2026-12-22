@@ -439,14 +439,30 @@ class Chat(unittest.TestCase):
                     self.assertIn('تموم شد', page.locator('main').inner_text())
                     self.assertEqual(page.evaluate('calls.length'), calls_before_switch)
 
-                    # Returning from another route (like #/usage) with old unseen messages ABOVE a known message
-                    # must NOT waste quota translating old history, while a genuinely NEW message below it DOES translate.
+                    # Returning from a non-chat route (#/usage in T3, /customizations in Antigravity) with old unseen messages
+                    # ABOVE a known message must NOT waste quota translating old history, while a genuinely NEW message below it DOES translate.
                     if app == 't3code':
                         page.evaluate("location.hash='#/usage';advance()")
                         self.assertFalse(any(s.get('thread') == 't3:#/usage' for s in page.evaluate('saved')))
                         self.assertEqual(page.evaluate('calls.length'), calls_before_switch)
                     else:
-                        page.evaluate("history.replaceState(null,'','/c/other');document.querySelector('main').replaceChildren();advance()")
+                        page.evaluate("history.replaceState(null,'','/customizations');document.querySelector('main').replaceChildren();advance()")
+                        self.assertFalse(any(s.get('thread') == 'ag:/customizations' for s in page.evaluate('saved')))
+                        self.assertEqual(page.evaluate('calls.length'), calls_before_switch)
+
+                    # Opening a never-visited chat that mounts empty first (async backend fetch) and renders old messages 300ms later
+                    # must baseline those old messages with 0 translation calls!
+                    page.evaluate("""app => {
+                      if (app === 't3code') location.hash = '#/proj/async-old'
+                      else history.replaceState(null, '', '/c/async-old')
+                      document.querySelector('main').replaceChildren()
+                      chatTranslationTick()
+                      add(701, 'Old message one from backend')
+                      add(702, 'Old message two from backend')
+                      advance()
+                    }""", app)
+                    self.assertEqual(page.evaluate('calls.length'), calls_before_switch)
+
                     page.evaluate("""app => {
                       if (app === 't3code') location.hash = '#/proj/chat-a'
                       else history.replaceState(null, '', '/c/chat-a')

@@ -620,7 +620,7 @@
   let choices = new Map(), seenIds = new Set(), knownThread = false
   let showAll = false
   let on = false, collapsed = false, sending = false, replay = false, generation = 0, seq = 0, storeSeq = 0
-  let activeBox, route = location.href, draft, baseline = true
+  let activeBox, route = location.href, draft, baseline = true, baselineAt = Date.now()
   let settleTimer = null
 
   function threadKey() {
@@ -628,7 +628,9 @@
     if (t3) return 't3:' + (url.hash || url.pathname).split('?')[0].replace(/\/+$/, '')
     return 'ag:' + url.pathname.replace(/\/+$/, '')
   }
-  const isChatThread = key => !t3 || !/^t3:#\/(?:settings|usage)(?:\/|$|\?)/i.test(key)
+  const isChatThread = key => t3
+    ? !/^t3:#\/(?:settings|usage)(?:\/|$|\?)/i.test(key)
+    : !/^ag:\/(?:customizations|automations|settings|plugins)(?:\/|$)/i.test(key)
   let thread = threadKey()
   let running = null
 
@@ -1071,6 +1073,7 @@
     running = null
     status.textContent = ''
     baseline = true
+    baselineAt = Date.now()
     if (!keepView) {
       choices.clear()
       showAll = mode.value === 'auto'
@@ -1224,13 +1227,16 @@
     return false
   }
 
-  function answer(node) {
+  function proseParts(node) {
     const markdown = t3 && node.querySelector('.chat-markdown')
-    const parts = Array.from(node.querySelectorAll(prose)).filter(el =>
+    return Array.from(node.querySelectorAll(prose)).filter(el =>
       (!markdown || el.closest('.chat-markdown')) && (layers.has(el) || el.getClientRects().length) &&
       !el.closest(special + ',[data-chat-fa],details:not([open]),[data-testid=worked-for-collapsible],[data-testid=turn-cards-container]') &&
       !node.contains(el.parentElement.closest(prose)) && el.textContent.trim() && !/⟦[PSEB]⟧/.test(el.textContent))
-    const blocks = parts.map(encode).filter(b => !isAlreadyTarget(b.text, targetLang))
+  }
+
+  function answer(node) {
+    const blocks = proseParts(node).map(encode).filter(b => !isAlreadyTarget(b.text, targetLang))
     if (!blocks.length) return null
     return {node, blocks, text: blocks.map(b => b.text).join('\n⟦P⟧\n')}
   }
@@ -1885,10 +1891,13 @@
     const source = hasWidget ? editableText(el).map(n => n.data).join('\n⟦P⟧\n') : value
     if (!sending && (!value || (hasWidget ? !source : /^[/@]/.test(value)) ||
         (!replyEn.checked && !needsEnTranslation(source)) ||
-        draft && draft.el === el && draft.after === value && draft.valid && intact(el, draft.widgets))) return
+        draft && draft.el === el && draft.after === value && draft.valid && intact(el, draft.widgets))) {
+      if (!sending && value) baseline = false
+      return
+    }
     e.preventDefault()
     e.stopImmediatePropagation()
-    if (!sending && !e.repeat) send(el, button, {ctrlKey: e.ctrlKey, metaKey: e.metaKey})
+    if (!sending && !e.repeat) { baseline = false; send(el, button, {ctrlKey: e.ctrlKey, metaKey: e.metaKey}) }
   }
   for (const event of ['keydown', 'click', 'submit']) window.addEventListener(event, intercept, options)
 
@@ -1961,7 +1970,18 @@
         return
       }
       if (prev) { forget(prev); refreshLayers(); dirty = true }
-      if (!message) { pendingEmpty.add(node); return }
+      if (!message) {
+        if (!proseParts(node).length) { pendingEmpty.add(node); return }
+        // Already in target language (e.g. Persian): never treat as empty streaming placeholder, and keep seenIds/tail accurate.
+        pendingEmpty.delete(node)
+        lastRenderedId = id
+        if ((!knownThread && baseline) || (refAnchor >= 0 && i >= refAnchor) || seenIds.size === 0) {
+          if (seenIds.has(id)) seenIds.delete(id)
+          else sawNew = true
+          seenIds.add(id)
+        }
+        return
+      }
       const wasEmpty = pendingEmpty.has(node)
       pendingEmpty.delete(node)
       lastRenderedId = id
@@ -1984,7 +2004,8 @@
     })
     if (lastRenderedId && ((!knownThread && baseline) || refAnchor >= 0 || seenIds.size === 0)) tail = lastRenderedId
     if (sawNew && keys.length && isChatThread(thread)) saveView(thread)
-    baseline = false
+    // Keep baseline=true while a newly opened thread is still hydrating its first messages from the backend.
+    if (nodes.length || Date.now() - baselineAt >= 1500) baseline = false
     if (dirty) render()
     pump()
   }
