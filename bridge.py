@@ -9,12 +9,20 @@ import sys
 import threading
 import time
 from contextlib import nullcontext
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import psutil
 import requests
 from websockets.asyncio.client import connect
+
+try:
+    from markdown_it import MarkdownIt
+    _MD = MarkdownIt("gfm-like", {"linkify": False})
+    _MD.validateLink = lambda url: not url.strip().lower().startswith(("javascript:", "vbscript:", "data:"))
+except ImportError:
+    _MD = None
 
 from translate import (
     FA,
@@ -240,7 +248,231 @@ class Store:
 _store = None
 _store_lock = threading.Lock()
 MARK_RE = re.compile(r"⟦[SEB]⟧")
+ALL_MARK_RE = re.compile(r"⟦[PSEB]⟧")
 EN_WORD_RE = re.compile(r"[a-z]{2,}", re.I)
+SENTENCE_END_RE = re.compile(r"[.?!]\s+")
+PROSE_TAGS = {"p", "li", "h1", "h2", "h3", "h4", "h5", "h6", "th", "td", "caption", "figcaption", "dt", "dd", "blockquote"}
+SPECIAL_TAGS = {"picture", "img", "video", "audio", "canvas", "svg", "iframe", "object", "embed", "math", "pre", "code", "kbd", "samp", "button", "input", "textarea", "select", "summary"}
+INLINE_KEEP = {"a", "strong", "b", "em", "i", "s", "del", "mark", "ol", "ul", "li", "p", "blockquote", "span", "div", "u", "small", "sub", "sup"}
+BLOCK_URL_PROTO = re.compile(r"^(?:command|file|vscode|t3code):", re.I)
+BLOCK_URL_TEXT = re.compile(r"^(?:https?://|www\.|[/@])")
+T3_STATE_DB = Path.home() / ".t3" / "userdata" / "statev2.sqlite"
+AG_BRAIN_DIR = Path.home() / ".gemini" / "antigravity" / "brain"
+
+
+class _HtmlNode:
+    __slots__ = ("tag", "attrs", "children", "text")
+
+    def __init__(self, tag=None, attrs=None, text=None):
+        self.tag = tag
+        self.attrs = attrs or {}
+        self.children = []
+        self.text = text
+
+
+class _HtmlTree(HTMLParser):
+    VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.root = _HtmlNode("div")
+        self.stack = [self.root]
+
+    def handle_starttag(self, tag, attrs):
+        node = _HtmlNode(tag.lower(), {k.lower(): (v or "") for k, v in attrs})
+        self.stack[-1].children.append(node)
+        if node.tag not in self.VOID:
+            self.stack.append(node)
+
+    def handle_endtag(self, tag):
+        t = tag.lower()
+        for i in range(len(self.stack) - 1, 0, -1):
+            if self.stack[i].tag == t:
+                del self.stack[i:]
+                break
+
+    def handle_data(self, data):
+        self.stack[-1].children.append(_HtmlNode(text=data))
+
+
+def _node_text(node: _HtmlNode) -> str:
+    return node.text if node.text is not None else "".join(_node_text(c) for c in node.children)
+
+
+def _has_tag(node: _HtmlNode, tags: set[str]) -> bool:
+    return any(c.tag in tags or (c.tag is not None and _has_tag(c, tags)) for c in node.children)
+
+
+def _has_literal_marker(node: _HtmlNode) -> bool:
+    if node.text is not None:
+        return bool(ALL_MARK_RE.search(node.text))
+    if node.tag in SPECIAL_TAGS:
+        return False
+    return any(_has_literal_marker(c) for c in node.children)
+
+
+def _encode_html_node(el: _HtmlNode) -> str:
+    def walk(node: _HtmlNode) -> str:
+        if node.text is not None:
+            return node.text
+        if node is not el:
+            is_special = node.tag in SPECIAL_TAGS or node.tag not in INLINE_KEEP
+            if not is_special and node.tag == "a":
+                href = node.attrs.get("href", "").strip()
+                txt = _node_text(node).strip()
+                if BLOCK_URL_PROTO.match(href) or BLOCK_URL_TEXT.match(txt):
+                    is_special = True
+            if is_special:
+                return "⟦B⟧"
+            if node.tag not in ("span", "div"):
+                return "⟦S⟧" + "".join(walk(c) for c in node.children) + "⟦E⟧"
+        return "".join(walk(c) for c in node.children)
+    return walk(el).strip()
+
+
+def md_to_blocks(markdown_text: str) -> list[str]:
+    """Convert raw Markdown to the exact encoded prose blocks chat.js produces on live DOM."""
+    if not _MD or not markdown_text or not markdown_text.strip():
+        return []
+    tree = _HtmlTree()
+    tree.feed(_MD.render(markdown_text))
+    blocks = []
+
+    def collect(node: _HtmlNode, in_prose: bool = False):
+        for c in node.children:
+            if c.tag is None or c.tag in SPECIAL_TAGS:
+                continue
+            is_prose = c.tag in PROSE_TAGS and not (c.tag == "blockquote" and _has_tag(c, {"p", "ul", "ol", "li"}))
+            if is_prose and not in_prose:
+                if _node_text(c).strip() and not _has_literal_marker(c):
+                    enc = _encode_html_node(c)
+                    if enc:
+                        blocks.append(enc)
+                continue
+            collect(c, in_prose or is_prose)
+
+    collect(tree.root)
+    return blocks
+
+
+def _split_long_block(text: str) -> list[str]:
+    pieces = []
+    while len(text) > 5500:
+        sample = text[:5500]
+        ends = list(SENTENCE_END_RE.finditer(sample))
+        end = ends[-1].start() + 1 if ends and ends[-1].start() > 1800 else sample.rfind(" ")
+        if end < 1:
+            return []
+        pieces.append(text[:end])
+        text = text[end:].lstrip()
+    pieces.append(text)
+    return pieces
+
+
+def _thread_uuid(app: str, thread_key: str) -> str:
+    if not isinstance(thread_key, str):
+        return ""
+    if app == "t3code":
+        m = re.match(r"^t3:#?/[^/?#]+/([A-Za-z0-9_-]{8,80})$", thread_key)
+        return m.group(1) if m else ""
+    m = re.match(r"^ag:/c/([a-fA-F0-9-]{8,64})$", thread_key)
+    return m.group(1) if m else ""
+
+
+def _ag_transcript_path(conv_id: str) -> Path | None:
+    logs = AG_BRAIN_DIR / conv_id / ".system_generated" / "logs"
+    for name in ("transcript_full.jsonl", "transcript.jsonl"):
+        p = logs / name
+        if p.is_file():
+            return p
+    return None
+
+
+def _bg_watermark(app: str, thread_id: str) -> tuple[str | int, set[str]]:
+    if app == "t3code":
+        if not T3_STATE_DB.is_file():
+            return ("", set())
+        try:
+            con = sqlite3.connect(f"file:{T3_STATE_DB}?mode=ro", uri=True, timeout=0.5)
+            try:
+                rows = con.execute(
+                    "SELECT message_id, updated_at FROM orchestration_v2_projection_messages "
+                    "WHERE thread_id=? AND role='assistant' AND streaming=0 ORDER BY updated_at DESC LIMIT 20",
+                    (thread_id,),
+                ).fetchall()
+            finally:
+                con.close()
+            if not rows:
+                return ("", set())
+            return (rows[0][1] or "", {r[0] for r in rows})
+        except sqlite3.Error:
+            return ("", set())
+    path = _ag_transcript_path(thread_id)
+    if not path:
+        return (0, set())
+    try:
+        max_idx = 0
+        seen = set()
+        with path.open("r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if '"PLANNER_RESPONSE"' not in line:
+                    continue
+                obj = json.loads(line)
+                if obj.get("type") == "PLANNER_RESPONSE" and obj.get("status") == "DONE":
+                    idx = int(obj.get("step_index") or 0)
+                    if idx > max_idx:
+                        max_idx = idx
+                    seen.add(str(idx))
+        return (max_idx, seen)
+    except (OSError, ValueError):
+        return (0, set())
+
+
+def _bg_new_messages(app: str, thread_id: str, watermark: str | int, seen: set[str]) -> list[tuple[str, str]]:
+    if app == "t3code":
+        if not T3_STATE_DB.is_file():
+            return []
+        try:
+            con = sqlite3.connect(f"file:{T3_STATE_DB}?mode=ro", uri=True, timeout=0.5)
+            try:
+                rows = con.execute(
+                    "SELECT message_id, payload_json FROM orchestration_v2_projection_messages "
+                    "WHERE thread_id=? AND role='assistant' AND streaming=0 AND updated_at>=? "
+                    "ORDER BY updated_at ASC LIMIT 8",
+                    (thread_id, str(watermark or "")),
+                ).fetchall()
+            finally:
+                con.close()
+            out = []
+            for mid, pjson in rows:
+                if mid in seen:
+                    continue
+                text = (json.loads(pjson).get("text") or "").strip()
+                if text:
+                    out.append((mid, text))
+            return out
+        except (sqlite3.Error, ValueError, KeyError):
+            return []
+    path = _ag_transcript_path(thread_id)
+    if not path:
+        return []
+    try:
+        wm_idx = int(watermark or 0)
+        out = []
+        with path.open("r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if '"PLANNER_RESPONSE"' not in line:
+                    continue
+                obj = json.loads(line)
+                if obj.get("type") == "PLANNER_RESPONSE" and obj.get("status") == "DONE":
+                    idx = int(obj.get("step_index") or 0)
+                    key = str(idx)
+                    content = (obj.get("content") or "").strip()
+                    if content and idx > wm_idx and key not in seen:
+                        out.append((key, content))
+        return out[-6:]
+    except (OSError, ValueError):
+        return []
 
 
 def get_store() -> Store:
@@ -430,7 +662,10 @@ async def serve(url, app):
         await call("Runtime.enable")
         await call("Page.enable")
         initial = await asyncio.to_thread(st.snapshot, app)
-        app_st = initial.get("appState") or {}
+        app_st = dict(initial.get("appState") or {})
+        active_thread = ""
+        watched = {}
+        bg_busy = False
         if app_st.get("on"):
             prewarm_provider(app_st.get("provider") or ("Codex" if app == "t3code" else "Antigravity"))
         models_map = (initial.get("providers") or {}).get("models") or MODELS
@@ -472,9 +707,26 @@ async def serve(url, app):
                 req_id = msg.get("id")
                 if kind == "save":
                     await asyncio.to_thread(st.save_state, app, msg)
-                    app_st = msg.get("appState")
-                    if isinstance(app_st, dict) and app_st.get("on"):
-                        prewarm_provider(app_st.get("provider", ""))
+                    new_st = msg.get("appState")
+                    if isinstance(new_st, dict):
+                        app_st.update(new_st)
+                        if app_st.get("on"):
+                            prewarm_provider(app_st.get("provider", ""))
+                elif kind == "activeThread":
+                    nonlocal active_thread
+                    active_thread = _thread_uuid(app, msg.get("thread") or "")
+                elif kind == "watch":
+                    tid = _thread_uuid(app, msg.get("thread") or "")
+                    if tid:
+                        now = time.time()
+                        if tid in watched:
+                            watched[tid]["expires"] = now + 900
+                        else:
+                            wm, seen = await asyncio.to_thread(_bg_watermark, app, tid)
+                            if len(watched) >= 12:
+                                oldest = min(watched, key=lambda k: watched[k]["expires"])
+                                watched.pop(oldest, None)
+                            watched[tid] = {"expires": now + 900, "wm": wm, "seen": seen}
                 elif kind == "lookup":
                     direction = sanitize_lang(msg.get("dir", "fa"))
                     sources = msg.get("sources") or []
@@ -513,10 +765,85 @@ async def serve(url, app):
                     err_body = {} if kind == "lookup" else {"ok": False, "error": "error"}
                     await send("Runtime.evaluate", expression="globalThis.chatStoreResult?.(" + json.dumps([req_id, err_body], ensure_ascii=False) + ")", contextId=ctx)
 
+        async def pretranslate_watched():
+            nonlocal bg_busy
+            if bg_busy or not _MD or not app_st.get("on") or app_st.get("mode", "smart") == "manual":
+                return
+            now = time.time()
+            for tid in [k for k, v in watched.items() if now > v["expires"]]:
+                watched.pop(tid, None)
+            if not watched:
+                return
+            bg_busy = True
+            try:
+                provider = app_st.get("provider") or ("Codex" if app == "t3code" else "Antigravity")
+                target_lang = sanitize_lang(app_st.get("targetLang") or "fa")
+                if target_lang == "en":
+                    return
+                for tid, entry in list(watched.items()):
+                    if cancel_ev.is_set() or tid == active_thread or not app_st.get("on") or app_st.get("mode", "smart") == "manual":
+                        continue
+                    msgs = await asyncio.to_thread(_bg_new_messages, app, tid, entry["wm"], entry["seen"])
+                    for mid, text in msgs:
+                        if cancel_ev.is_set() or tid == active_thread:
+                            break
+                        raw_blocks = md_to_blocks(text)
+                        parts = []
+                        seen_p = set()
+                        for b in raw_blocks:
+                            if is_already_target(b, target_lang):
+                                continue
+                            for piece in _split_long_block(b):
+                                if piece and piece not in seen_p and not is_already_target(piece, target_lang):
+                                    seen_p.add(piece)
+                                    parts.append(piece)
+                        if not parts:
+                            entry["seen"].add(mid)
+                            continue
+                        existing = await asyncio.to_thread(st.lookup, target_lang, parts)
+                        missing = [p for p in parts if not (p in existing and _valid_pair(p, existing[p], target_lang))]
+                        seeded = []
+                        ok_all = True
+                        while missing and not cancel_ev.is_set():
+                            batch = [missing.pop(0)]
+                            blen = len(batch[0])
+                            while missing and blen + len(missing[0]) + 5 <= 4500 and len(batch) < 16:
+                                blen += len(missing[0]) + 5
+                                batch.append(missing.pop(0))
+                            try:
+                                async with background:
+                                    async with limits:
+                                        val = await asyncio.to_thread(
+                                            translate_cached, provider, target_lang, "\n⟦P⟧\n".join(batch), cancel_ev
+                                        )
+                                vals = [v.strip() for v in val.split("⟦P⟧")]
+                                if len(vals) == len(batch):
+                                    for src, dst in zip(batch, vals):
+                                        if _valid_pair(src, dst, target_lang):
+                                            seeded.append([src, dst])
+                            except Exception as err:
+                                log_err("bg_pretranslate", err)
+                                ok_all = False
+                                break
+                        if seeded and not cancel_ev.is_set():
+                            await send(
+                                "Runtime.evaluate",
+                                expression="globalThis.chatCacheSeed?.(" + json.dumps([target_lang, seeded], ensure_ascii=False) + ")",
+                                contextId=ctx,
+                            )
+                        if ok_all:
+                            entry["seen"].add(mid)
+            finally:
+                bg_busy = False
+
         async def pulse():
             while True:
-                await asyncio.sleep(3)
+                await asyncio.sleep(2)
                 await send("Runtime.evaluate", expression="globalThis.chatTranslationTick?.()", contextId=ctx)
+                if watched and not bg_busy:
+                    worker = asyncio.create_task(pretranslate_watched())
+                    store_workers.add(worker)
+                    worker.add_done_callback(store_workers.discard)
 
         async def fail_fast(payload_str, err_code):
             try:

@@ -1,6 +1,7 @@
 import json
 import re
 import runpy
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -862,6 +863,127 @@ class Chat(unittest.TestCase):
             self.assertIn('@chat.js', ag_page.evaluate('agSent[0]'))
             self.assertIn('@bridge.py', ag_page.evaluate('agSent[0]'))
             self.assertEqual(ag_page.evaluate('agSent[0]').count('Hello'), 2)
+            browser.close()
+
+    def test_background_thread_pretranslate(self):
+        # 1) Markdown-to-DOM block encoder parity (bold, code, file:// links, prose links, code fences, <code> markers).
+        md = (
+            "### Summary\n\n"
+            "Fixed **two bugs** in `chat.js` ([chat.js](file:///C:/repo/chat.js)) and [docs](https://example.com/guide).\n\n"
+            "```js\nconst skip = 1;\n```\n\n"
+            "- Item with `⟦S⟧` inside code\n"
+            "- Literal ⟦S⟧ outside code must skip\n"
+        )
+        blocks = bridge.md_to_blocks(md)
+        self.assertEqual(blocks, [
+            "Summary",
+            "Fixed ⟦S⟧two bugs⟦E⟧ in ⟦B⟧ (⟦B⟧) and ⟦S⟧docs⟦E⟧.",
+            "Item with ⟦B⟧ inside code",
+        ])
+
+        # 2) T3 Code statev2.sqlite watermark + new completed message detection (ignores old & streaming=1).
+        t3_db = tr_mod.PRIVATE / "statev2.sqlite"
+        con = sqlite3.connect(t3_db)
+        con.execute(
+            "CREATE TABLE orchestration_v2_projection_messages ("
+            "message_id TEXT PRIMARY KEY, thread_id TEXT, role TEXT, streaming INTEGER, updated_at TEXT, payload_json TEXT)"
+        )
+        tid = "d86dda95-b85c-4110-a933-482c2891b1e1"
+        con.execute(
+            "INSERT INTO orchestration_v2_projection_messages VALUES(?,?,?,?,?,?)",
+            ("m-old", tid, "assistant", 0, "2026-12-22T10:00:00Z", json.dumps({"text": "Old history"})),
+        )
+        con.commit()
+        with patch.object(bridge, "T3_STATE_DB", t3_db):
+            self.assertEqual(bridge._thread_uuid("t3code", f"t3:#/proj/{tid}"), tid)
+            wm, seen = bridge._bg_watermark("t3code", tid)
+            self.assertEqual(bridge._bg_new_messages("t3code", tid, wm, seen), [])
+            con.execute(
+                "INSERT INTO orchestration_v2_projection_messages VALUES(?,?,?,?,?,?)",
+                ("m-stream", tid, "assistant", 1, "2026-12-22T10:01:00Z", json.dumps({"text": "Still streaming"})),
+            )
+            con.execute(
+                "INSERT INTO orchestration_v2_projection_messages VALUES(?,?,?,?,?,?)",
+                ("m-done", tid, "assistant", 0, "2026-12-22T10:02:00Z", json.dumps({"text": "All **done** now."})),
+            )
+            con.commit()
+            self.assertEqual(bridge._bg_new_messages("t3code", tid, wm, seen), [("m-done", "All **done** now.")])
+        con.close()
+
+        # 3) Antigravity transcript_full.jsonl watermark + new DONE PLANNER_RESPONSE detection.
+        ag_tid = "f234922f-7096-4b0f-97eb-40d90ab06521"
+        ag_logs = tr_mod.PRIVATE / "brain" / ag_tid / ".system_generated" / "logs"
+        ag_logs.mkdir(parents=True)
+        ag_file = ag_logs / "transcript_full.jsonl"
+        ag_file.write_text(
+            json.dumps({"step_index": 10, "type": "PLANNER_RESPONSE", "status": "DONE", "content": "Old reply"}) + "\n",
+            encoding="utf-8",
+        )
+        with patch.object(bridge, "AG_BRAIN_DIR", tr_mod.PRIVATE / "brain"):
+            self.assertEqual(bridge._thread_uuid("Antigravity", f"ag:/c/{ag_tid}"), ag_tid)
+            wm, seen = bridge._bg_watermark("Antigravity", ag_tid)
+            self.assertEqual(bridge._bg_new_messages("Antigravity", ag_tid, wm, seen), [])
+            with ag_file.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"step_index": 11, "type": "TOOL_CALL", "status": "DONE", "content": "ignore"}) + "\n")
+                fh.write(json.dumps({"step_index": 12, "type": "PLANNER_RESPONSE", "status": "RUNNING", "content": "partial"}) + "\n")
+                fh.write(json.dumps({"step_index": 13, "type": "PLANNER_RESPONSE", "status": "DONE", "content": "Background **reply** ready."}) + "\n")
+            self.assertEqual(
+                bridge._bg_new_messages("Antigravity", ag_tid, wm, seen),
+                [("13", "Background **reply** ready.")],
+            )
+
+        # 4) Unfocused app-switch tick (document.hidden=false, hasFocus=false) + chatCacheSeed instant 0-call hit on return.
+        script = re.sub(r"mode\s*:\s*'closed'", "mode:'open'", Path('chat.js').read_text(encoding="utf8"))
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            page = browser.new_page()
+            html = """<main></main><form data-chat-composer-form>
+                <div data-testid="composer-editor" contenteditable="true"></div><button type="submit">Send</button></form>"""
+            page.route("**/*", lambda r: r.fulfill(body=html, content_type="text/html"))
+            page.goto("http://127.0.0.1/#/proj/thread-11111111")
+            page.evaluate("""() => {
+              let now = 1000
+              Date.now = () => now
+              window.bump = ms => { now += ms }
+              window.setInterval = () => {}
+              document.hasFocus = () => false
+              window.saved = []; window.calls = []
+              window.chatStore = s => saved.push(JSON.parse(s))
+              window.translateText = s => calls.push(JSON.parse(s))
+              window.addMsg = (id, text) => {
+                const d = document.createElement('div')
+                d.dataset.messageId = id; d.dataset.messageRole = 'assistant'; d.className = 'pb-4'
+                d.innerHTML = '<div class="chat-markdown"><p></p></div>'
+                d.querySelector('p').textContent = text
+                document.querySelector('main').append(d)
+              }
+              addMsg('m1', 'Initial message')
+            }""")
+            page.evaluate('models=>(' + script + ')("t3code", models)', MODELS)
+            page.locator('#power').click()
+            page.evaluate("bump(2000); chatTranslationTick()")
+            # Switch away to another thread -> chat.js emits watch(thread-11111111) + activeThread(thread-22222222).
+            page.evaluate("""() => {
+              location.hash = '#/proj/thread-22222222'
+              document.querySelector('main').replaceChildren()
+              addMsg('m2', 'Other tab message')
+              bump(2000); chatTranslationTick()
+            }""")
+            self.assertTrue(any(s.get('type') == 'watch' and 'thread-11111111' in s.get('thread', '') for s in page.evaluate('saved')))
+            # Simulate bridge.py pre-translating thread-11111111 in background and seeding cache via chatCacheSeed.
+            page.evaluate("chatCacheSeed(['fa', [['Reply while away', 'پاسخ هنگام نبودن']]])")
+            calls_before = page.evaluate('calls.length')
+            # Switch back to thread-11111111: new reply MUST be ready immediately with 0 API calls!
+            page.evaluate("""() => {
+              location.hash = '#/proj/thread-11111111'
+              document.querySelector('main').replaceChildren()
+              addMsg('m1', 'Initial message')
+              addMsg('m3', 'Reply while away')
+              bump(2000); chatTranslationTick()
+            }""")
+            self.assertEqual(page.evaluate('calls.length'), calls_before)
+            page.get_by_role('button', name='Show translation', exact=True).last.click()
+            self.assertIn('پاسخ هنگام نبودن', page.locator('main').inner_text())
             browser.close()
 
     def test_chat(self):

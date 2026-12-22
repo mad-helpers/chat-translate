@@ -2,3 +2,4 @@ requests
 psutil
 websockets>=15
 pywin32
+markdown-it-py

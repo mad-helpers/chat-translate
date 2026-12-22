@@ -637,7 +637,7 @@
   let choices = new Map(), seenIds = new Set(), knownThread = false
   let showAll = false
   let on = false, collapsed = false, sending = false, replay = false, generation = 0, seq = 0, storeSeq = 0
-  let activeBox, route = location.href, draft, baseline = true, baselineCount = 0, baselineSettleAt = Date.now(), lastSendAt = 0
+  let activeBox, route = location.href, draft, baseline = true, baselineCount = 0, baselineSettleAt = Date.now(), lastSendAt = 0, lastTickAt = 0
   let settleTimer = null
 
   function threadKey() {
@@ -1025,6 +1025,13 @@
   globalThis.chatStoreResult = ([id, found]) => {
     storePending.get(id)?.(found || {})
     storePending.delete(id)
+  }
+  globalThis.chatCacheSeed = ([lang, pairs]) => {
+    const ld = cleanLang(lang)
+    if (!ld || !Array.isArray(pairs)) return
+    for (const [src, val] of pairs) {
+      if (src && val) remember(cacheKey(ld, src), val)
+    }
   }
   function lookupDisk(sources) {
     if (typeof globalThis.chatStore !== 'function' || !sources.length) return Promise.resolve({})
@@ -1957,6 +1964,7 @@
         return
       }
       status.textContent = ''
+      if (on && mode.value !== 'manual' && isChatThread(thread) && !isDraftRoute(thread)) postStore({type: 'watch', thread})
       replay = true
       const submitBtn = (button?.isConnected && !button.disabled && activeBox.contains(button)) ? button : findSendButton(activeBox)
       if (submitBtn && !key?.ctrlKey && !key?.metaKey) submitBtn.click()
@@ -1986,7 +1994,12 @@
     if (!sending && (!value || (hasWidget ? !source : /^[/@]/.test(value)) ||
         (!replyEn.checked && !needsEnTranslation(source)) ||
         draft && draft.el === el && draft.after === value && draft.valid && intact(el, draft.widgets))) {
-      if (!sending && value) { baseline = false; lastSendAt = Date.now(); status.textContent = '' }
+      if (!sending && value) {
+        baseline = false
+        lastSendAt = Date.now()
+        status.textContent = ''
+        if (on && mode.value !== 'manual' && isChatThread(thread) && !isDraftRoute(thread)) postStore({type: 'watch', thread})
+      }
       return
     }
     e.preventDefault()
@@ -2121,6 +2134,7 @@
 
   function tick() {
     if (events.signal.aborted) return
+    lastTickAt = Date.now()
     if (document.documentElement.dataset.chatTranslateEpoch !== instanceEpoch) {
       globalThis.removeChatTranslate?.()
       return
@@ -2131,10 +2145,15 @@
     const box = boxes.find(b => b.contains(document.activeElement)) || boxes.find(b => b === activeBox) || boxes[0]
     const threadChanged = next !== thread
     if (box !== activeBox || threadChanged) {
+      const prevThread = thread
       const fromDraftToNew = threadChanged && isDraftRoute(thread) && !isDraftRoute(next) && (Date.now() - lastSendAt < 15000)
       if (threadChanged) {
-        if (isChatThread(thread) && !isDraftRoute(thread)) saveView(thread)
+        if (isChatThread(prevThread) && !isDraftRoute(prevThread)) {
+          saveView(prevThread)
+          if (on && mode.value !== 'manual') postStore({type: 'watch', thread: prevThread})
+        }
         thread = next
+        postStore({type: 'activeThread', thread: isChatThread(thread) && !isDraftRoute(thread) ? thread : ''})
         loadView(thread)
         remembered.clear()
         tail = null
@@ -2143,10 +2162,14 @@
       if (fromDraftToNew && box === activeBox && sending) {
         // Keep in-flight prompt send alive while New Conversation redirects to its assigned UUID.
         baseline = false
+        if (on && mode.value !== 'manual' && isChatThread(thread)) postStore({type: 'watch', thread})
       } else {
         draft = null
         reset(true)
-        if (fromDraftToNew) baseline = false
+        if (fromDraftToNew) {
+          baseline = false
+          if (on && mode.value !== 'manual' && isChatThread(thread)) postStore({type: 'watch', thread})
+        }
         activeBox = box
         host.remove()
       }
@@ -2164,11 +2187,14 @@
 
   applyI18n()
   render()
+  postStore({type: 'activeThread', thread: isChatThread(thread) && !isDraftRoute(thread) ? thread : ''})
   tick()
   document.addEventListener('chat-translate-replace', e => {
     if (e.detail !== instanceEpoch) globalThis.removeChatTranslate?.()
   }, {signal: events.signal})
-  globalThis.chatTranslationTick = () => { if (on && document.hidden) tick() }
+  globalThis.chatTranslationTick = () => {
+    if (on && (document.hidden || !document.hasFocus() || Date.now() - lastTickAt >= 1800)) tick()
+  }
   document.addEventListener('visibilitychange', tick, options)
   const timer = setInterval(tick, 600)
   globalThis.removeChatTranslate = () => {
@@ -2183,6 +2209,7 @@
     modalHost.remove()
     delete globalThis.chatResult
     delete globalThis.chatStoreResult
+    delete globalThis.chatCacheSeed
     delete globalThis.chatTranslationTick
     return cache
   }
