@@ -597,13 +597,15 @@ async def main():
             reap_idle_workers()
         except Exception as exc:
             log_err("main_loop", exc)
-        await asyncio.sleep(4 if endpoints else 8)
+        await asyncio.sleep(3 if endpoints else 4)
 
 
 if __name__ == "__main__":
     PRIVATE.mkdir(exist_ok=True)
-    mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\ChatTranslateDesktop")
-    if mutex and ctypes.windll.kernel32.GetLastError() != 183:
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW.restype = ctypes.c_void_p
+    mutex = kernel32.CreateMutexW(None, False, "Local\\ChatTranslateDesktop")
+    if mutex and ctypes.get_last_error() != 183:
         try:
             asyncio.run(main())
         except Exception as exc:

@@ -125,9 +125,10 @@ The toolbar initially selects Codex in T3 Code and Antigravity in Antigravity. S
 
 ## Disable auto-start or uninstall
 
-**Disable sign-in startup** by removing just the ChatTranslate value in PowerShell.
+**Disable sign-in startup** by removing the ChatTranslate logon task (and any fallback Run value) in PowerShell.
 
 ```powershell
+Unregister-ScheduledTask -TaskName ChatTranslate -Confirm:$false -ErrorAction SilentlyContinue
 Remove-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name ChatTranslate -ErrorAction SilentlyContinue
 ```
 

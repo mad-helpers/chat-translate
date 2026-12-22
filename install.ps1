@@ -37,10 +37,24 @@ foreach ($entry in $links) {
     if ($saved.TargetPath -ne $python -or $saved.Arguments -ne $link.Arguments) { throw "Shortcut verification failed $file" }
     Write-Output $file
 }
-# Register ChatTranslate bridge to start silently at Windows sign-in.
+# Register ChatTranslate bridge as a parallel AtLogOn scheduled task so heavy HKCU\Run apps cannot delay startup.
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-if (!(Test-Path -LiteralPath $runKey)) { New-Item -Path $runKey -Force | Out-Null }
-Set-ItemProperty -Path $runKey -Name 'ChatTranslate' -Value "`"$python`" `"$bridge`""
+$taskOk = $false
+try {
+    $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $action = New-ScheduledTaskAction -Execute $python -Argument "`"$bridge`"" -WorkingDirectory $root
+    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
+    Register-ScheduledTask -TaskName 'ChatTranslate' -Action $action -Trigger $trigger -Settings $settings -Description 'ChatTranslate companion bridge for T3 Code and Antigravity' -Force | Out-Null
+    Remove-ItemProperty -LiteralPath $runKey -Name 'ChatTranslate' -ErrorAction SilentlyContinue
+    $taskOk = $true
+} catch {
+    Write-Warning ("Scheduled task registration failed, falling back to HKCU Run: " + $_.Exception.Message)
+}
+if (!$taskOk) {
+    if (!(Test-Path -LiteralPath $runKey)) { New-Item -Path $runKey -Force | Out-Null }
+    Set-ItemProperty -Path $runKey -Name 'ChatTranslate' -Value "`"$python`" `"$bridge`""
+}
 # Add local-only CDP flags to standard T3 Code / Antigravity shortcuts so normal launches auto-attach after reboot.
 $cdpFlag = '--remote-debugging-address=127.0.0.1 --remote-debugging-port=0'
 $appPaths = foreach ($linkEntry in $links) { Join-Path $env:LOCALAPPDATA ('Programs\' + $linkEntry[2]) }
