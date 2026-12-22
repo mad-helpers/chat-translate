@@ -223,6 +223,18 @@
   let targetLang = 'fa'
   const tr = key => (I18N[uiLang] || I18N.en)[key] || I18N.en[key] || key
 
+  // Unified 16x16 line-icon family (stroke-width 1.5, matching host IDE action controls).
+  const ICONS = {
+    translate: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4h6M5.5 2.5V4M7.2 4c-.6 2.7-2.2 4.8-4.5 6"/><path d="M4.2 6.5c.8 1.2 1.8 2.2 3 3"/><path d="M8.5 13.5 11 7.5l2.5 6"/><path d="M9.4 11.5h3.2"/></svg>',
+    clock: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.2"/></svg>',
+    spinner: '<svg class="spin" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5" opacity=".25"/><path d="M13.5 8A5.5 5.5 0 0 0 8 2.5"/></svg>',
+    retry: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.3-3.4"/><path d="M13 2.5v2.8h-2.8"/></svg>',
+    eye: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.8 8s2.3-4.2 6.2-4.2S14.2 8 14.2 8s-2.3 4.2-6.2 4.2S1.8 8 1.8 8Z"/><circle cx="8" cy="8" r="1.8"/></svg>',
+    eyeOff: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.6 4a6.2 6.2 0 0 1 1.4-.2c3.9 0 6.2 4.2 6.2 4.2a11.3 11.3 0 0 1-2.1 2.6"/><path d="M9.5 11.9a6.4 6.4 0 0 1-1.5.3C4.1 12.2 1.8 8 1.8 8a11.4 11.4 0 0 1 2.4-2.8"/><path d="M2.5 2.5l11 11"/></svg>',
+    last: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3.5h10a1.5 1.5 0 0 1 1.5 1.5v5.5A1.5 1.5 0 0 1 13 12H6.5L3 14v-2a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 3 3.5Z"/><path d="M8 6v3.5M6.3 8 8 9.7 9.7 8"/></svg>',
+    undo: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5h6.5a3.2 3.2 0 1 1 0 6.4H7"/><path d="M5.5 4 3 6.5 5.5 9"/></svg>',
+  }
+
   const host = document.createElement('div')
   host.id = "chat-translate-desktop"
   const ui = host.attachShadow({mode: 'closed'})
@@ -238,11 +250,16 @@
     button[hidden],[hidden]{display:none !important}
     .icon-btn{padding:2px 6px;min-width:28px;justify-content:center;background:transparent;border-color:transparent;color:${theme.muted}}
     .icon-btn svg{width:16px;height:16px;flex:none;transition:transform 140ms ease}
+    .icon-btn[aria-pressed=true]{background:${theme.menuSelBg};border-color:${theme.onBg};color:${theme.fg}}
     section.bar.collapsed #collapse{padding:2px 4px;color:${theme.fg}}
     section.bar.collapsed #collapse::before{content:'';width:6px;height:6px;border-radius:9999px;background:${theme.muted};flex:none}
     section.bar.collapsed[data-on=true] #collapse::before{background:${theme.onBg}}
     section.bar.collapsed #collapse svg{transform:rotate(180deg)}
     #mini-busy{display:none;align-items:center;gap:5px;font-size:11.5px;color:${theme.muted};padding-inline:2px 4px;white-space:nowrap}
+    #mini-busy svg{width:13px;height:13px;flex:none}
+    @keyframes ct-spin{to{transform:rotate(360deg)}}
+    svg.spin{animation:ct-spin 900ms linear infinite}
+    @media (prefers-reduced-motion:reduce){svg.spin{animation:none}}
     section.bar.collapsed #mini-busy:not([hidden]){display:inline-flex}
     #power::before{content:'';width:6px;height:6px;border-radius:9999px;background:${theme.muted};flex:none}
     #power[aria-pressed=true]{color:${theme.onFg};background:${theme.onBg};border-color:${theme.onBg};font-weight:500}
@@ -255,7 +272,7 @@
     .dd-opt{width:100%;justify-content:space-between;border:1px solid transparent;background:transparent;border-radius:6px;min-height:30px;padding:4px 10px;text-align:start;white-space:nowrap}
     .dd-opt[aria-selected=true]{background:${theme.menuSelBg};border-color:${theme.onBg};color:${theme.fg};font-weight:500}
     .dd-opt small{color:${theme.muted};font-size:11px;margin-inline-start:8px}
-    @media (hover:hover){button:not(:disabled):hover{background:${theme.ctrlHover};border-color:${theme.fg}}.icon-btn:not(:disabled):hover{background:${theme.ctrlHover};border-color:${theme.ctrlBorder};color:${theme.fg}}#power[aria-pressed=true]:not(:disabled):hover{background:${theme.onBg};border-color:${theme.fg}}.dd-opt:hover{background:${theme.menuHover};border-color:transparent}}
+    @media (hover:hover){button:not(:disabled):hover{background:${theme.ctrlHover};border-color:${theme.fg}}.icon-btn:not(:disabled):hover{background:${theme.ctrlHover};border-color:${theme.ctrlBorder};color:${theme.fg}}.icon-btn[aria-pressed=true]:not(:disabled):hover{background:${theme.menuSelBg};border-color:${theme.fg}}#power[aria-pressed=true]:not(:disabled):hover{background:${theme.onBg};border-color:${theme.fg}}.dd-opt:hover{background:${theme.menuHover};border-color:transparent}}
     button:not(:disabled):active{transform:scale(.98)}
     :focus-visible{outline:2px solid ${theme.focus};outline-offset:2px}
     button:disabled{opacity:.55;cursor:default}
@@ -263,13 +280,13 @@
   </style>
   <section class="bar" lang="en" dir="ltr"><nav>
     <button id="collapse" class="icon-btn" type="button" aria-expanded="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M2 10h12"/><path d="m6 5.5 2 2 2-2"/></svg></button>
-    <span id="mini-busy" hidden></span>
+    <span id="mini-busy" hidden>${ICONS.spinner}<span class="mini-label"></span></span>
     <button id="power" type="button" aria-pressed="false"></button>
     <div class="dd" data-dd="provider"><button id="provider" class="dd-btn" type="button" dir="ltr" aria-haspopup="listbox" aria-expanded="false" aria-controls="dd-menu-provider"><span class="dd-label"></span><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg></button><div id="dd-menu-provider" class="dd-menu" role="listbox" dir="ltr" hidden></div></div>
     <div class="dd" data-dd="mode"><button id="mode" class="dd-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="dd-menu-mode"><span class="dd-label"></span><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg></button><div id="dd-menu-mode" class="dd-menu" role="listbox" hidden></div></div>
-    <button id="show" type="button" hidden></button>
-    <button id="last" type="button" hidden></button>
-    <button id="restore" type="button" hidden></button>
+    <button id="show" class="icon-btn" type="button" aria-pressed="false" hidden>${ICONS.eye}</button>
+    <button id="last" class="icon-btn" type="button" hidden>${ICONS.last}</button>
+    <button id="restore" class="icon-btn" type="button" hidden>${ICONS.undo}</button>
     <button id="settings" class="icon-btn" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M13.3 8a5.4 5.4 0 0 0-.1-1l1.4-1.1-1.3-2.2-1.7.7a5.3 5.3 0 0 0-1.7-1L9.6 1.6H6.4l-.3 1.8a5.3 5.3 0 0 0-1.7 1l-1.7-.7-1.3 2.2L2.8 7a5.4 5.4 0 0 0 0 2l-1.4 1.1 1.3 2.2 1.7-.7a5.3 5.3 0 0 0 1.7 1l.3 1.8h3.2l.3-1.8a5.3 5.3 0 0 0 1.7-1l1.7.7 1.3-2.2L13.2 9c.1-.3.1-.7.1-1Z"/></svg></button>
     <output id="status" role="status"></output>
   </nav></section>`
@@ -797,11 +814,13 @@
     provider.setAttribute('aria-label', tr('providerAria'))
     mode.setAttribute('aria-label', tr('modeAria'))
     mode.rebuild()
-    last.textContent = tr('lastBtn')
-    restore.textContent = tr('restoreBtn')
+    last.title = tr('lastBtn')
+    last.setAttribute('aria-label', tr('lastBtn'))
+    restore.title = tr('restoreBtn')
+    restore.setAttribute('aria-label', tr('restoreBtn'))
     settingsBtn.title = tr('settings')
     settingsBtn.setAttribute('aria-label', tr('settings'))
-    miniBusy.textContent = tr('translating')
+    miniBusy.querySelector('.mini-label').textContent = tr('translating')
     $('#dlg-title').textContent = tr('settingsTitle')
     dlgClose.title = tr('close')
     dlgClose.setAttribute('aria-label', tr('close'))
@@ -1045,7 +1064,12 @@
     const allRows = [...rows.values()]
     view.disabled = !allRows.length
     const anyVisible = allRows.some(r => r.visible && (r.state === 'ready' || r.state === 'queued' || r.state === 'busy'))
-    view.textContent = anyVisible ? tr('showOrigAll') : tr('showAll')
+    const showLabel = anyVisible ? tr('showOrigAll') : tr('showAll')
+    view.title = showLabel
+    view.setAttribute('aria-label', showLabel)
+    view.setAttribute('aria-pressed', String(anyVisible))
+    const showIcon = anyVisible ? 'eyeOff' : 'eye'
+    if (view.dataset.icon !== showIcon) { view.innerHTML = ICONS[showIcon]; view.dataset.icon = showIcon }
     restore.hidden = !draft || sending
     refreshLayers()
   }
@@ -1428,11 +1452,17 @@
       ready: row.visible ? tr('rowShowOrig') : tr('rowShowTr'),
     }
     const label = labels[row.state]
-    if (row.button.textContent !== label) row.button.textContent = label
+    const iconKey = row.state === 'queued' ? 'clock' : row.state === 'busy' ? 'spinner' : row.state === 'failed' ? 'retry' : 'translate'
+    if (row.iconKey !== iconKey) {
+      row.button.innerHTML = ICONS[iconKey]
+      row.iconKey = iconKey
+    }
+    row.button.dataset.state = row.state
+    row.button.setAttribute('aria-pressed', String(row.state === 'ready' && row.visible))
     row.button.lang = uiLang
     row.button.dir = tr('dir')
     row.button.disabled = row.state === 'busy'
-    row.button.title = row.error || label
+    row.button.title = row.error ? `${row.error} — ${label}` : label
     row.button.setAttribute('aria-label', row.error ? `${row.error} — ${label}` : label)
   }
 
@@ -1463,16 +1493,24 @@
     const resume = saved && saved.text === text
     const control = document.createElement('div')
     control.dataset.chatTranslate = ''
-    control.style.cssText = 'display:inline-flex;margin-top:8px'
+    control.style.cssText = 'display:inline-flex;margin-top:6px'
     owned.add(control)
     const shadow = control.attachShadow({mode: 'closed'})
     shadow.innerHTML = `<style>
-      button{display:inline-flex;align-items:center;gap:6px;cursor:pointer;border:1px solid ${theme.chipBorder};border-radius:${theme.ctrlRadius};padding:2px 10px;min-height:28px;background:${theme.chipBg};color:${theme.chipFg};font:400 13px/1.45 Vazirmatn,system-ui,-apple-system,Segoe UI,Tahoma,sans-serif;letter-spacing:0;transition:background-color 140ms ease,border-color 140ms ease,transform 100ms ease}
-      @media (hover:hover){button:not(:disabled):hover{background:${theme.chipHover};border-color:${theme.fg}}}
-      button:not(:disabled):active{transform:scale(.98)}
+      button{position:relative;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;cursor:pointer;border:1px solid transparent;border-radius:${theme.ctrlRadius};background:transparent;color:${theme.muted};transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease,transform 100ms ease}
+      button svg{width:16px;height:16px;flex:none}
+      @keyframes ct-spin{to{transform:rotate(360deg)}}
+      button svg.spin{animation:ct-spin 900ms linear infinite}
+      @media (prefers-reduced-motion:reduce){button svg.spin{animation:none}}
+      button[data-state=ready]{color:${theme.chipFg}}
+      button[data-state=ready][aria-pressed=false]::after{content:'';position:absolute;top:4px;inset-inline-end:4px;width:5px;height:5px;border-radius:9999px;background:${theme.onBg}}
+      button[aria-pressed=true]{background:${theme.menuSelBg};border-color:${theme.onBg};color:${theme.fg}}
+      button[data-state=failed]{color:${theme.danger}}
+      @media (hover:hover){button:not(:disabled):hover{background:${theme.chipHover};border-color:${theme.chipBorder};color:${theme.fg}}button[aria-pressed=true]:not(:disabled):hover{background:${theme.menuSelBg};border-color:${theme.fg}}button[data-state=failed]:not(:disabled):hover{border-color:${theme.danger};color:${theme.danger}}}
+      button:not(:disabled):active{transform:scale(.96)}
       button:focus-visible{outline:2px solid ${theme.focus};outline-offset:2px}
-      button:disabled{opacity:.65;cursor:progress}
-    </style><button type="button"></button>`
+      button:disabled{opacity:.7;cursor:progress}
+    </style><button type="button" aria-pressed="false"></button>`
     const button = shadow.querySelector('button')
     const manual = !!(resume && saved.manual)
     const defaultVisible = mode.value === 'smart' ? false : showAll
