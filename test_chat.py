@@ -321,6 +321,46 @@ class Chat(unittest.TestCase):
             finally:
                 s2.close()
 
+    def test_restore_original_after_late_cache_hit(self):
+        script = re.sub(r"mode\s*:\s*'closed'", "mode:'open'", Path('chat.js').read_text(encoding="utf8"))
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            for app in ("t3code", "Antigravity"):
+                with self.subTest(app=app):
+                    page = browser.new_page()
+                    page.set_default_timeout(3000)
+                    html = """<main data-testid="agent-response">
+                      <div data-message-role="assistant" data-message-id="msg" data-step-index="1">
+                        <div class="chat-markdown text-base leading-relaxed select-text">
+                          <p>Original reply</p><p>See <a href="/docs">guide</a> and <code>run()</code>.</p>
+                        </div>
+                      </div></main>
+                      <form data-chat-composer-form data-testid="agent-input-box">
+                        <div data-testid="composer-editor" data-lexical-editor="true" aria-label="Message input" contenteditable="true"></div>
+                      </form>"""
+                    page.route("**/*", lambda r: r.fulfill(body=html, content_type="text/html"))
+                    page.goto("http://127.0.0.1/c/chat-a" if app == "Antigravity" else "http://127.0.0.1/#/proj/chat-a")
+                    page.evaluate("""() => {
+                      window.chatStore = raw => {
+                        const req = JSON.parse(raw)
+                        if (req.type === 'lookup') window.lookup = req
+                      }
+                      window.translateText = raw => { window.request = JSON.parse(raw) }
+                      window.values = ['پاسخ اصلی', 'ببینید ⟦S⟧راهنما⟦E⟧ و ⟦B⟧.']
+                    }""")
+                    page.evaluate('([app, models])=>(' + script + ')(app, models, {appState:{on:true,provider:"Codex"}})', [app, MODELS])
+                    page.get_by_role('button', name='Translate', exact=True).click()
+                    page.evaluate("chatStoreResult([lookup.id, Object.fromEntries(lookup.sources.map((s,i)=>[s,values[i]]))])")
+                    page.evaluate(r"chatResult(request[0], values.join('\n⟦P⟧\n'), '')")
+                    for label in ('Show original', 'Show originals'):
+                        self.assertIn('پاسخ اصلی', page.locator('main').inner_text())
+                        page.get_by_role('button', name=label, exact=True).click()
+                        self.assertEqual(page.locator('main p').all_inner_texts(), ['Original reply', 'See guide and run().'])
+                        self.assertEqual(page.locator('[data-chat-fa],[data-chat-source],[data-chat-display]').count(), 0)
+                        page.get_by_role('button', name='Show translation', exact=True).click()
+                    page.close()
+            browser.close()
+
     def test_queue(self):
         with sync_playwright() as pw:
             browser = pw.chromium.launch()

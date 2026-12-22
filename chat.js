@@ -1448,7 +1448,6 @@
           layer?.remove()
           for (const wrap of item.wraps || []) wrap.replaceWith(...wrap.childNodes)
           item.wraps = null
-          restoreEnglish(el)
         } else if (layer ? !layer.isConnected : !item.wraps) {
           if (layer) owned.add(layer)
           if (item.anchor && layer) {
@@ -1473,6 +1472,7 @@
           }
         }
       }
+      if (!show) restoreEnglish(el)
       if (stale) layers.delete(el)
       else entry.html = el.innerHTML
     }
@@ -1613,6 +1613,8 @@
   }
 
   function installLayers(row, current, values) {
+    // A disk hit can finish while the provider request is in flight. Keep the first layer's original nodes.
+    if (row.state === 'ready') return
     if (!values) throw new Error('incomplete')
     const translated = current.blocks.map((block, i) => makeLayer(block, values[i]))
     const isRtl = isRtlLang(targetLang)
@@ -2123,7 +2125,7 @@
           (prev.state !== 'ready' || message.blocks.every(b => layers.get(b.el)?.html === b.el.innerHTML))) {
         lastRenderedId = id
         renderedCount++
-        if (prev.visible && prev.state === 'ready') refreshLayers()
+        if (prev.visible && prev.state === 'ready') dirty = true
         return
       }
       if (prev) { forget(prev); refreshLayers(); dirty = true }
