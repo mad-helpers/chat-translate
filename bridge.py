@@ -193,7 +193,8 @@ class Store:
                         d = sanitize_lang(item[0])
                     except ValueError:
                         continue
-                    by_dir.setdefault(d, []).append((item[1], item[2]))
+                    if d == "en" or _valid_pair(item[1], item[2], d):
+                        by_dir.setdefault(d, []).append((item[1], item[2]))
             for d, pairs in by_dir.items():
                 if pairs:
                     self.put_pairs(d, pairs, "migrated", ignore_existing=True)
@@ -208,10 +209,11 @@ class Store:
                 (prefix + "%",),
             ).fetchall()
             views = {k[len(prefix):]: json.loads(v) for k, v in reversed(view_rows)}
-            cache = list(reversed(self._db.execute(
+            raw_cache = list(reversed(self._db.execute(
                 "SELECT direction, source, result FROM translations ORDER BY updated DESC, rowid DESC LIMIT ?",
                 (limit,),
             ).fetchall()))
+            cache = [r for r in raw_cache if r[0] == "en" or _valid_pair(r[1], r[2], r[0])]
             total_cached = self._db.execute("SELECT COUNT(*) FROM translations").fetchone()[0]
             u_rows = self._db.execute(
                 "SELECT provider, calls, cache_hits, input_tokens, cached_tokens, output_tokens FROM usage"
@@ -276,31 +278,54 @@ def _valid_fa_pair(src: str, dst: str) -> bool:
     return _valid_pair(src, dst, "fa")
 
 
-def _translate_reply_batch(provider: str, lang: str, missing: list[str]) -> list[str]:
-    """Translate a list of reply blocks; split in half if a batch formatting error occurs."""
+def _translate_reply_batch(provider: str, lang: str, missing: list[str], cancel: threading.Event | None = None) -> list[str]:
+    """Translate reply blocks; keep valid entries and recurse only on failing blocks without multiplying retries."""
+    if cancel is not None and cancel.is_set():
+        raise ValueError("timeout")
     st = get_store()
     req_text = "\n⟦P⟧\n".join(missing)
     try:
-        translated, usage = translate_meta(provider, lang, req_text)
+        # Use single attempt on multi-block batches so bisection handles errors without 2x retries per split level.
+        translated, usage = translate_meta(provider, lang, req_text, retries=1) if len(missing) > 1 else translate_meta(provider, lang, req_text)
         values = [v.strip() for v in translated.split("⟦P⟧")]
         if len(values) != len(missing):
+            if not usage.get("skipped"):
+                st.record_usage(provider, usage, len(req_text), len(translated))
             raise ValueError("incomplete")
-        valid_pairs = [(src, val) for src, val in zip(missing, values) if _valid_pair(src, val, lang)]
+        valid_pairs = []
+        out = [None] * len(missing)
+        bad_idx = []
+        for idx, (src, val) in enumerate(zip(missing, values)):
+            if _valid_pair(src, val, lang):
+                valid_pairs.append((src, val))
+                out[idx] = val
+            else:
+                bad_idx.append(idx)
         if valid_pairs:
             st.put_pairs(lang, valid_pairs, provider)
         if not usage.get("skipped"):
             st.record_usage(provider, usage, len(req_text), len(translated))
-        if len(valid_pairs) != len(missing):
+        if not bad_idx:
+            return out
+        if len(missing) == 1:
             raise ValueError("incomplete")
-        return values
-    except ValueError as err:
-        if len(missing) > 1 and str(err) in ("incomplete", "tokens", "language"):
+        # Reuse already-validated blocks and only retry the failing subset (no wasted re-translation of good blocks).
+        retry_items = [missing[i] for i in bad_idx]
+        if len(retry_items) == len(missing):
             mid = len(missing) // 2
-            return _translate_reply_batch(provider, lang, missing[:mid]) + _translate_reply_batch(provider, lang, missing[mid:])
+            return _translate_reply_batch(provider, lang, missing[:mid], cancel) + _translate_reply_batch(provider, lang, missing[mid:], cancel)
+        retried = _translate_reply_batch(provider, lang, retry_items, cancel)
+        for i, val in zip(bad_idx, retried):
+            out[i] = val
+        return out
+    except ValueError as err:
+        if len(missing) > 1 and str(err) in ("incomplete", "tokens", "language", "sensitive"):
+            mid = len(missing) // 2
+            return _translate_reply_batch(provider, lang, missing[:mid], cancel) + _translate_reply_batch(provider, lang, missing[mid:], cancel)
         raise
 
 
-def translate_cached(provider: str, lang: str, body: str) -> str:
+def translate_cached(provider: str, lang: str, body: str, cancel: threading.Event | None = None) -> str:
     lang = sanitize_lang(lang)
     st = get_store()
     if lang != "en":
@@ -316,7 +341,7 @@ def translate_cached(provider: str, lang: str, body: str) -> str:
         if cached:
             st.record_usage(provider, {}, 0, 0, cache_hits=sum(1 for p in parts if p in cached))
         missing = [parts[i] for i in missing_idx]
-        values = _translate_reply_batch(provider, lang, missing)
+        values = _translate_reply_batch(provider, lang, missing, cancel)
         out = [cached.get(p, passthrough.get(p, "")) for p in parts]
         for idx, val in zip(missing_idx, values):
             out[idx] = val
@@ -348,17 +373,20 @@ def targets():
                 session.trust_env = False
                 pages = session.get(f"http://127.0.0.1:{port}/json/list", timeout=2, allow_redirects=False).json()
             for page in pages:
-                url = urlsplit(page["url"])
-                if page["type"] != "page" or not re.fullmatch("[a-fA-F0-9]+", page["id"]):
-                    continue
-                if folder == "t3code":
-                    if (url.scheme, url.netloc) != ("t3code", "app"):
+                try:
+                    url = urlsplit(page["url"])
+                    if page["type"] != "page" or not re.fullmatch("[a-fA-F0-9]+", page["id"]):
                         continue
-                elif (url.scheme != "http" or url.hostname != "127.0.0.1" or
-                      url.port not in ports or
-                      not (binary.parent / "resources/bin/language_server.exe").samefile(psutil.Process(ports[url.port]).exe())):
+                    if folder == "t3code":
+                        if (url.scheme, url.netloc) != ("t3code", "app"):
+                            continue
+                    elif (url.scheme != "http" or url.hostname != "127.0.0.1" or
+                          url.port not in ports or
+                          not (binary.parent / "resources/bin/language_server.exe").samefile(psutil.Process(ports[url.port]).exe())):
+                        continue
+                    results[f"ws://127.0.0.1:{port}/devtools/page/{page['id']}"] = folder
+                except (OSError, ValueError, KeyError, psutil.Error):
                     continue
-                results[f"ws://127.0.0.1:{port}/devtools/page/{page['id']}"] = folder
         except (OSError, ValueError, IndexError, KeyError, psutil.Error):
             continue
     return results
@@ -367,6 +395,7 @@ def targets():
 async def serve(url, app):
     tx_workers = set()
     store_workers = set()
+    cancel_ev = threading.Event()
     st = get_store()
     async with connect(url, proxy=None, open_timeout=4, close_timeout=1, max_size=2**24) as ws:
         seq = 0
@@ -383,6 +412,8 @@ async def serve(url, app):
             while True:
                 data = json.loads(await asyncio.wait_for(ws.recv(), 6))
                 if data.get("id") == i:
+                    if "result" not in data:
+                        raise RuntimeError("CDP")
                     return data["result"]
                 if data.get("method") == "Runtime.bindingCalled":
                     queued.append(data)
@@ -417,7 +448,7 @@ async def serve(url, app):
                     return
                 async with background if lang != "en" else nullcontext():
                     async with limits:
-                        value = await asyncio.to_thread(translate_cached, provider, lang, body)
+                        value = await asyncio.to_thread(translate_cached, provider, lang, body, cancel_ev)
                 reply = [task_id, value, ""]
             except requests.HTTPError as error:
                 log_err("http", error)
@@ -447,7 +478,8 @@ async def serve(url, app):
                     direction = sanitize_lang(msg.get("dir", "fa"))
                     sources = msg.get("sources") or []
                     if type(req_id) is int and isinstance(sources, list):
-                        found = await asyncio.to_thread(st.lookup, direction, sources[:200])
+                        raw_found = await asyncio.to_thread(st.lookup, direction, sources[:200])
+                        found = raw_found if direction == "en" else {s: d for s, d in raw_found.items() if _valid_pair(s, d, direction)}
                         await send("Runtime.evaluate", expression="globalThis.chatStoreResult?.(" + json.dumps([req_id, found], ensure_ascii=False) + ")", contextId=ctx)
                 elif kind == "saveConfig":
                     info = await asyncio.to_thread(
@@ -529,6 +561,7 @@ async def serve(url, app):
                     break
                 dispatch(data)
         finally:
+            cancel_ev.set()
             heartbeat.cancel()
             await asyncio.gather(heartbeat, return_exceptions=True)
             active.pop(url, None)

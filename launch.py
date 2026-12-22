@@ -13,8 +13,15 @@ AGY = Path(os.environ["LOCALAPPDATA"]) / "Programs/Antigravity/Antigravity.exe"
 
 def running(binary):
     for proc in psutil.process_iter(["exe"]):
-        if proc.info["exe"] and Path(proc.info["exe"]) == binary:
-            return True
+        exe = proc.info["exe"]
+        if not exe:
+            continue
+        try:
+            if binary.samefile(exe):
+                return True
+        except OSError:
+            if Path(exe) == binary:
+                return True
     return False
 
 

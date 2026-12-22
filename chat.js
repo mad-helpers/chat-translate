@@ -620,7 +620,7 @@
   let choices = new Map(), seenIds = new Set(), knownThread = false
   let showAll = false
   let on = false, collapsed = false, sending = false, replay = false, generation = 0, seq = 0, storeSeq = 0
-  let activeBox, route = location.href, draft, baseline = true, baselineAt = Date.now()
+  let activeBox, route = location.href, draft, baseline = true, baselineCount = 0, baselineSettleAt = Date.now(), lastSendAt = 0
   let settleTimer = null
 
   function threadKey() {
@@ -629,8 +629,11 @@
     return 'ag:' + url.pathname.replace(/\/+$/, '')
   }
   const isChatThread = key => t3
-    ? !/^t3:#\/(?:settings|usage)(?:\/|$|\?)/i.test(key)
+    ? !/^t3:#?\/(?:settings|usage)(?:\/|$|\?)/i.test(key)
     : !/^ag:\/(?:customizations|automations|settings|plugins)(?:\/|$)/i.test(key)
+  const isDraftRoute = key => t3
+    ? /^t3:(?:#?\/?|#?\/new)$/i.test(key)
+    : /^ag:\/?$/i.test(key)
   let thread = threadKey()
   let running = null
 
@@ -1073,7 +1076,8 @@
     running = null
     status.textContent = ''
     baseline = true
-    baselineAt = Date.now()
+    baselineCount = 0
+    baselineSettleAt = Date.now()
     if (!keepView) {
       choices.clear()
       showAll = mode.value === 'auto'
@@ -1091,7 +1095,7 @@
     const request = new Promise((resolve, reject) => {
       const id = ++seq
       const callback = globalThis.chatResult
-      const timer = setTimeout(() => callback(id, '', 'timeout'), direction === 'en' ? 95000 : 185000)
+      const timer = setTimeout(() => callback(id, '', 'timeout'), direction === 'en' ? 115000 : 185000)
       pending.set(id, (value, error) => {
         clearTimeout(timer)
         if (error || !value) reject(new Error(error))
@@ -1498,12 +1502,15 @@
 
   function sections(text) {
     const pieces = []
-    while (!cache.has(cacheKey(targetLang, text))) {
-      const ends = [...text.slice(0, 5501).matchAll(/[.?!]\s+/g)]
-      const end = ends.findLast(m => cache.has(cacheKey(targetLang, text.slice(0, m.index + 1))))
-      if (!end) break
-      pieces.push(text.slice(0, end.index + 1))
-      text = text.slice(end.index + 1).trimStart()
+    // Only split cached sentence prefixes on oversized >5500-char blocks so partial prefixes never fragment normal paragraphs.
+    if (text.length > 5500) {
+      while (!cache.has(cacheKey(targetLang, text))) {
+        const ends = [...text.slice(0, 5501).matchAll(/[.?!]\s+/g)]
+        const end = ends.findLast(m => cache.has(cacheKey(targetLang, text.slice(0, m.index + 1))))
+        if (!end) break
+        pieces.push(text.slice(0, end.index + 1))
+        text = text.slice(end.index + 1).trimStart()
+      }
     }
     while (text.length > 5500) {
       const sample = text.slice(0, 5500)
@@ -1558,7 +1565,10 @@
     if (!parts.length) return
     const found = await lookupDisk(parts)
     if (!Object.keys(found).length || langNow !== targetLang) return
-    for (const [src, val] of Object.entries(found)) remember(cacheKey(langNow, src), val)
+    const marks = s => (s.match(/⟦[SEB]⟧/g) || []).join('')
+    for (const [src, val] of Object.entries(found)) {
+      if (val && marks(src) === marks(val)) remember(cacheKey(langNow, src), val)
+    }
     if (rows.get(row.node) === row && row.state !== 'ready' && row.node.isConnected) {
       const current = answer(row.node)
       if (current?.text === row.text && restoreCached(row, current)) render()
@@ -1579,18 +1589,18 @@
         else missing.push(part)
       }
     }
+    const marks = s => (s.match(/⟦[SEB]⟧/g) || []).join('')
     if (missing.length) {
       const disk = await lookupDisk(missing)
       for (let i = missing.length - 1; i >= 0; i--) {
         const part = missing[i]
-        if (disk[part]) {
+        if (disk[part] && marks(part) === marks(disk[part])) {
           local.set(part, disk[part])
           remember(cacheKey(langNow, part), disk[part])
           missing.splice(i, 1)
         }
       }
     }
-    const marks = s => (s.match(/⟦[SEB]⟧/g) || []).join('')
     while (missing.length && batchRows.some(r => rows.get(r.node) === r)) {
       const batch = [missing.shift()]
       let length = batch[0].length
@@ -1620,10 +1630,11 @@
     const queuedRows = [...rows.values()].filter(r =>
       r.state === 'queued' && r.node.isConnected &&
       !r.node.closest('[aria-busy=true],[data-streaming=true]') && !r.node.querySelector('[data-streaming=true]'))
-    const candidates = queuedRows.filter(r => r.manual || now - r.changed >= 650)
+    const settleMs = r => (t3 && !r.final && !r.manual) ? 2200 : 650
+    const candidates = queuedRows.filter(r => r.manual || now - r.changed >= settleMs(r))
     if (!candidates.length) {
       if (queuedRows.length && !settleTimer) {
-        const wait = Math.max(50, Math.min(...queuedRows.map(r => 660 - (now - r.changed))))
+        const wait = Math.max(50, Math.min(...queuedRows.map(r => settleMs(r) + 10 - (now - r.changed))))
         settleTimer = setTimeout(() => { settleTimer = null; pump() }, wait)
       }
       return
@@ -1741,6 +1752,7 @@
       dt.setData('text/plain', value)
       const prevented = !el.dispatchEvent(new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData: dt}))
       if (prevented) {
+        if (value === before) return true
         // Real Lexical/editor intercepted paste; wait up to 150ms for async commit so we never double-paste.
         for (let i = 0; i < 6; i++) {
           await new Promise(r => setTimeout(r, 25))
@@ -1769,7 +1781,8 @@
       }
       return intact(el, widgets)
     }
-    selectTextNodes(el)
+    if (t3 && el.querySelector('li[marker]')) selection.selectAllChildren(el)
+    else selectTextNodes(el)
     if (isLexical) return pasteIntoSelection(el, text)
     return document.execCommand('insertText', false, text)
   }
@@ -1796,8 +1809,14 @@
     if (!draft || sending || !draft.el.isConnected || read(draft.el) !== draft.after) return
     const snap = draft
     sending = true
-    try { await replace(snap.el, snap.before, snap.widgets) }
-    finally { sending = false; draft = null; render() }
+    let ok = false
+    try { ok = await replace(snap.el, snap.before, snap.widgets) }
+    finally {
+      sending = false
+      if (ok) draft = null
+      else status.textContent = tr('replaceFail')
+      render()
+    }
   }
 
   async function send(el, button, key) {
@@ -1892,26 +1911,28 @@
     if (!sending && (!value || (hasWidget ? !source : /^[/@]/.test(value)) ||
         (!replyEn.checked && !needsEnTranslation(source)) ||
         draft && draft.el === el && draft.after === value && draft.valid && intact(el, draft.widgets))) {
-      if (!sending && value) baseline = false
+      if (!sending && value) { baseline = false; lastSendAt = Date.now() }
       return
     }
     e.preventDefault()
     e.stopImmediatePropagation()
-    if (!sending && !e.repeat) { baseline = false; send(el, button, {ctrlKey: e.ctrlKey, metaKey: e.metaKey}) }
+    if (!sending && !e.repeat) { baseline = false; lastSendAt = Date.now(); send(el, button, {ctrlKey: e.ctrlKey, metaKey: e.metaKey}) }
   }
   for (const event of ['keydown', 'click', 'submit']) window.addEventListener(event, intercept, options)
 
   let tail = null
   const remembered = new Map()
   const pendingEmpty = new WeakSet()
-  function nodeKey(node, message, stepCounts) {
+  function nodeKey(node, message) {
     if (node.dataset.messageId) return node.dataset.messageId
     const step = node.closest('[data-step-index]')
     if (step) {
       const base = step.dataset.stepIndex
-      const idx = stepCounts.get(base) || 0
-      stepCounts.set(base, idx + 1)
-      return idx ? `${base}:${idx}` : base
+      // Use stable DOM order across all prose bodies inside this step so revealing/hiding an earlier block never shifts IDs.
+      const siblings = [...step.querySelectorAll('.text-base.leading-relaxed.select-text')].filter(b =>
+        b.closest('[data-step-index]') === step && !b.closest('details,[data-testid=worked-for-collapsible],[data-testid=turn-cards-container],[data-chat-fa]'))
+      const idx = siblings.indexOf(node)
+      return idx > 0 ? `${base}:${idx}` : base
     }
     return 'h:' + hashText(message ? message.text.slice(0, 120) : (node.textContent || '').slice(0, 120))
   }
@@ -1919,33 +1940,35 @@
   function scan() {
     const nodes = messages()
     const active = new Set(nodes)
-    const stepCounts = new Map()
     const parsed = nodes.map(n => {
       const prev = rows.get(n)
       if (prev && !prev.changedDOM && !prev.observer.takeRecords().length) return {node: n, fast: prev, id: prev.id}
       return {node: n, prev}
     })
+    // Pre-compute message for hash-keyed nodes so keys/anchor/lastSeenIdx hash the exact same prose as seenIds/tail.
+    const usedKeys = new Set()
     const keys = parsed.map(item => {
-      if (item.fast) {
-        const step = item.node.closest('[data-step-index]')
-        if (step) {
-          const base = step.dataset.stepIndex
-          stepCounts.set(base, (stepCounts.get(base) || 0) + 1)
-        }
+      if (item.fast && !usedKeys.has(item.id)) {
+        usedKeys.add(item.id)
         return item.id
       }
-      return nodeKey(item.node, null, stepCounts)
+      if (item.fast) item.fast = null
+      const needsHash = !item.node.dataset.messageId && !item.node.closest('[data-step-index]')
+      if (needsHash) item.preMsg = answer(item.node)
+      const k = nodeKey(item.node, item.preMsg || null)
+      usedKeys.add(k)
+      return k
     })
     const anchor = keys.indexOf(tail)
     const lastSeenIdx = keys.findLastIndex(k => seenIds.has(k))
     const refAnchor = Math.max(anchor, lastSeenIdx)
-    let dirty = false, sawNew = false, lastRenderedId = null
+    let dirty = false, sawNew = false, lastRenderedId = null, renderedCount = 0
     for (const row of rows.values()) {
       if (!active.has(row.node)) { forget(row); dirty = true }
     }
     parsed.forEach((item, i) => {
       const {node, fast, prev} = item
-      if (fast) { lastRenderedId = item.id; return }
+      if (fast) { lastRenderedId = item.id; renderedCount++; return }
       if (prev) prev.changedDOM = false
       for (const control of node.querySelectorAll('[data-chat-translate]')) {
         if (control !== prev?.control) control.remove()
@@ -1960,12 +1983,13 @@
         if (!layers.has(el)) restoreEnglish(el)
       }
       syncContainers(node)
-      const message = answer(node)
+      const message = item.preMsg !== undefined ? item.preMsg : answer(node)
       const id = keys[i].startsWith('h:') && message ? 'h:' + hashText(message.text.slice(0, 120)) : keys[i]
       keys[i] = id
       if (prev && message && prev.text === message.text && prev.id === id && prev.control.isConnected &&
           (prev.state !== 'ready' || message.blocks.every(b => layers.get(b.el)?.html === b.el.innerHTML))) {
         lastRenderedId = id
+        renderedCount++
         if (prev.visible && prev.state === 'ready') refreshLayers()
         return
       }
@@ -1975,6 +1999,7 @@
         // Already in target language (e.g. Persian): never treat as empty streaming placeholder, and keep seenIds/tail accurate.
         pendingEmpty.delete(node)
         lastRenderedId = id
+        renderedCount++
         if ((!knownThread && baseline) || (refAnchor >= 0 && i >= refAnchor) || seenIds.size === 0) {
           if (seenIds.has(id)) seenIds.delete(id)
           else sawNew = true
@@ -1985,6 +2010,7 @@
       const wasEmpty = pendingEmpty.has(node)
       pendingEmpty.delete(node)
       lastRenderedId = id
+      renderedCount++
       const old = remembered.get(id)
       const unseenOnKnown = baseline && knownThread && refAnchor >= 0 && i > refAnchor && !seenIds.has(id)
       const fresh = unseenOnKnown || (!baseline && (wasEmpty || !!prev || (old ? old !== message.text :
@@ -2003,9 +2029,16 @@
       dirty = true
     })
     if (lastRenderedId && ((!knownThread && baseline) || refAnchor >= 0 || seenIds.size === 0)) tail = lastRenderedId
-    if (sawNew && keys.length && isChatThread(thread)) saveView(thread)
-    // Keep baseline=true while a newly opened thread is still hydrating its first messages from the backend.
-    if (nodes.length || Date.now() - baselineAt >= 1500) baseline = false
+    if (sawNew && keys.length && isChatThread(thread) && !isDraftRoute(thread)) saveView(thread)
+    // Stay in baseline while empty (no rendered messages yet) or still hydrating chunks; clear after 900ms stable (or on user send).
+    if (baseline && renderedCount > 0) {
+      if (renderedCount !== baselineCount) {
+        baselineCount = renderedCount
+        baselineSettleAt = Date.now()
+      } else if (Date.now() - baselineSettleAt >= 900) {
+        baseline = false
+      }
+    }
     if (dirty) render()
     pump()
   }
@@ -2022,18 +2055,25 @@
     const box = boxes.find(b => b.contains(document.activeElement)) || boxes.find(b => b === activeBox) || boxes[0]
     const threadChanged = next !== thread
     if (box !== activeBox || threadChanged) {
+      const fromDraftToNew = threadChanged && isDraftRoute(thread) && !isDraftRoute(next) && (Date.now() - lastSendAt < 15000)
       if (threadChanged) {
-        if (isChatThread(thread)) saveView(thread)
+        if (isChatThread(thread) && !isDraftRoute(thread)) saveView(thread)
         thread = next
         loadView(thread)
         remembered.clear()
         tail = null
       }
       route = location.href
-      draft = null
-      reset(true)
-      activeBox = box
-      host.remove()
+      if (fromDraftToNew && box === activeBox && sending) {
+        // Keep in-flight prompt send alive while New Conversation redirects to its assigned UUID.
+        baseline = false
+      } else {
+        draft = null
+        reset(true)
+        if (fromDraftToNew) baseline = false
+        activeBox = box
+        host.remove()
+      }
     } else if (route !== location.href) {
       route = location.href
     }

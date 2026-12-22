@@ -407,13 +407,14 @@ def _active_agy_cred_stamp():
 
 class _AgyWorker:
     """Warm persistent agy.exe stream-json worker: ~3.5x faster and ~8.5x fewer uncached tokens via prompt caching."""
-    MAX_TURNS = 20
+    MAX_TURNS = 8
     IDLE_SECONDS = 600
 
     def __init__(self):
         self._lock = threading.Lock()
         self._proc = None
         self._model = None
+        self._lang = None
         self._turns = 0
         self._last_used = 0.0
         self._cred_stamp = None
@@ -442,7 +443,7 @@ class _AgyWorker:
         with self._lock:
             self._stop_locked()
 
-    def _ensure_locked(self, model: str | None = None):
+    def _ensure_locked(self, model: str | None = None, lang: str | None = None):
         model = model or load_provider_config()["models"]["Antigravity"]
         stamp = _active_agy_cred_stamp()
         now = time.monotonic()
@@ -450,11 +451,14 @@ class _AgyWorker:
             self._proc is None
             or self._proc.poll() is not None
             or self._model != model
+            or (lang is not None and self._lang is not None and self._lang != lang)
             or self._turns >= self.MAX_TURNS
             or (self._last_used and now - self._last_used > self.IDLE_SECONDS)
             or (stamp is not None and stamp != self._cred_stamp)
         )
         if not stale:
+            if lang is not None and self._lang is None:
+                self._lang = lang
             return
         self._stop_locked()
         root = Path(os.environ["LOCALAPPDATA"])
@@ -465,7 +469,7 @@ class _AgyWorker:
             agy, "--no-server", "--disable-slash-commands",
             "--model", model,
             "--settings", json.dumps({"permissions": {"deny": deny}}),
-            "--print-timeout", "45s",
+            "--print-timeout", "40s",
             "--input-format", "stream-json", "--output-format", "stream-json",
         ]
         cwd = PRIVATE / "worker_cwd"
@@ -477,6 +481,7 @@ class _AgyWorker:
         )
         self._proc = proc
         self._model = model
+        self._lang = lang
         self._cred_stamp = stamp
         self._turns = 0
         self._last_used = time.monotonic()
@@ -488,7 +493,8 @@ class _AgyWorker:
                 for raw in iter(p.stderr.readline, b""):
                     txt = raw.decode("utf8", "replace")
                     if "Authentication required" in txt or "Please sign in" in txt:
-                        self._auth_needed = True
+                        if self._proc is p:
+                            self._auth_needed = True
                         p.kill()
                         break
             except Exception:
@@ -496,9 +502,9 @@ class _AgyWorker:
 
         threading.Thread(target=watch_stderr, args=(proc,), daemon=True).start()
 
-    def ask(self, prompt: str, model: str | None = None, timeout: float = 50.0):
+    def ask(self, prompt: str, model: str | None = None, lang: str | None = None, timeout: float = 42.0):
         with self._lock:
-            self._ensure_locked(model)
+            self._ensure_locked(model, lang=lang)
             proc = self._proc
             payload = json.dumps({"event": "user", "message": {"content": [{"type": "text", "text": prompt}]}}) + "\n"
             try:
@@ -674,7 +680,7 @@ def api(provider, prompt):
 def cli(provider, prompt, lane="fa"):
     _, model, _, _ = resolve_provider(provider)
     if provider == "Antigravity":
-        return _agy_workers.get("en" if lane == "en" else "fa").ask(prompt, model=model)
+        return _agy_workers.get("en" if lane == "en" else "fa").ask(prompt, model=model, lang=lane)
 
     args = ["codex.exe", "exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules",
             "--skip-git-repo-check", "--no-subagents", "--sandbox", "read-only",
@@ -688,10 +694,13 @@ def cli(provider, prompt, lane="fa"):
     with tempfile.TemporaryDirectory() as cwd:
         try:
             proc = subprocess.run(args, cwd=cwd, input=prompt.encode(), capture_output=True,
-                                  timeout=55, creationflags=subprocess.CREATE_NO_WINDOW)
+                                  timeout=45, creationflags=subprocess.CREATE_NO_WINDOW)
         except subprocess.TimeoutExpired:
             raise ValueError("timeout")
         if proc.returncode:
+            err_txt = proc.stderr.decode("utf8", "replace")
+            if re.search(r"(?i)sign\s*in|not\s+logged\s*in|codex\s+login|unauthorized|authentication\s+required|\b401\b", err_txt):
+                raise ValueError("auth")
             raise ValueError("CLI")
         output = proc.stdout.decode("utf8", "replace")
         messages = []
@@ -777,7 +786,7 @@ def _validate_result(result, body, lang, saved, orig_text):
     return restored
 
 
-def translate_meta(provider, lang, text):
+def translate_meta(provider, lang, text, retries: int = 2):
     lang = sanitize_lang(lang)
     if not isinstance(text, str) or not 0 < len(text) <= 10000:
         raise ValueError("size")
@@ -796,7 +805,8 @@ def translate_meta(provider, lang, text):
 
     is_api = kind == "api"
     last_err = None
-    for attempt in range(2):
+    max_attempts = max(1, int(retries))
+    for attempt in range(max_attempts):
         try:
             prompt = _build_prompt(lang, body, strict=(attempt > 0))
             raw = api(provider, prompt) if is_api else cli(provider, prompt, lane=lang)
@@ -806,14 +816,14 @@ def translate_meta(provider, lang, text):
         except requests.HTTPError as err:
             last_err = err
             code = getattr(err.response, "status_code", 0)
-            if attempt == 0 and (code == 429 or code >= 500):
+            if attempt + 1 < max_attempts and (code == 429 or code >= 500):
                 time.sleep(0.8)
                 continue
             raise
         except ValueError as err:
             last_err = err
             code = str(err)
-            if attempt == 0 and code in ("tokens", "language", "incomplete", "CLI", "timeout"):
+            if attempt + 1 < max_attempts and code in ("tokens", "language", "incomplete", "CLI", "timeout"):
                 continue
             raise
     raise last_err

@@ -284,14 +284,22 @@ class Chat(unittest.TestCase):
                 tm.side_effect = None
                 tm.return_value = ("第一部分", {"input_tokens": 40})
                 self.assertEqual(bridge.translate_cached("Codex", "zh", "Part one"), "第一部分")
-                # Cache poisoning guard.
+                # Cache poisoning guard: snapshot & translate_cached filter poisoned rows, and partial batch reuses valid blocks.
                 s1.put_pairs("fa", [("Read ⟦S⟧guide⟦E⟧ now", "⟦S⟧⟦E⟧ بخوان")], "poison")
                 self.assertFalse(bridge._valid_pair("Read ⟦S⟧guide⟦E⟧ now", "⟦S⟧⟦E⟧ بخوان", "fa"))
                 self.assertFalse(bridge._valid_pair("This is a sample test", "This is a sample test!", "fa"))
                 self.assertTrue(bridge._valid_pair("Fixed ⟦B⟧ now.", "⟦B⟧ الان درست شد.", "fa"))
-                tm.return_value = ("بخوان ⟦S⟧راهنما⟦E⟧ الان", {"input_tokens": 50})
-                healed = bridge.translate_cached("Codex", "fa", "Read ⟦S⟧guide⟦E⟧ now")
-                self.assertEqual(healed, "بخوان ⟦S⟧راهنما⟦E⟧ الان")
+                snap_mid = s1.snapshot("Antigravity")
+                self.assertFalse(any(r[1] == "Read ⟦S⟧guide⟦E⟧ now" for r in snap_mid["cache"]))
+                # Partial-valid batch: block 1 is valid and kept; ONLY block 2 is retried (zero re-translation of block 1).
+                tm.side_effect = [
+                    ("خوب\n⟦P⟧\n⟦S⟧⟦E⟧ بد", {"input_tokens": 20}),
+                    ("بخوان ⟦S⟧راهنما⟦E⟧ الان", {"input_tokens": 30}),
+                ]
+                healed_pair = bridge.translate_cached("Codex", "fa", "Good block\n⟦P⟧\nRead ⟦S⟧guide⟦E⟧ now")
+                self.assertEqual(healed_pair, "خوب\n⟦P⟧\nبخوان ⟦S⟧راهنما⟦E⟧ الان")
+                self.assertEqual(tm.call_args.args[2], "Read ⟦S⟧guide⟦E⟧ now")
+                tm.side_effect = None
             s1.save_state("Antigravity", {
                 "appState": {"on": True, "provider": "Codex", "mode": "auto", "uiLang": "en", "targetLang": "fa"},
                 "thread": "ag:/c/test-1",
@@ -304,7 +312,7 @@ class Chat(unittest.TestCase):
                 snap = s2.snapshot("Antigravity")
                 self.assertEqual(snap["appState"]["uiLang"], "en")
                 self.assertIn("ag:/c/test-1", snap["views"])
-                self.assertEqual(len(snap["cache"]), 7)
+                self.assertEqual(len(snap["cache"]), 8)
                 self.assertEqual(snap["cache"][-1][1], "Read ⟦S⟧guide⟦E⟧ now")
                 self.assertEqual(snap["stats"]["Codex"]["input_tokens"], 590)
                 self.assertEqual(snap["stats"]["OpenRouter"]["cache_hits"], 2)
@@ -450,18 +458,42 @@ class Chat(unittest.TestCase):
                         self.assertFalse(any(s.get('thread') == 'ag:/customizations' for s in page.evaluate('saved')))
                         self.assertEqual(page.evaluate('calls.length'), calls_before_switch)
 
-                    # Opening a never-visited chat that mounts empty first (async backend fetch) and renders old messages 300ms later
-                    # must baseline those old messages with 0 translation calls!
+                    # Opening a never-visited chat that stays empty for 2.5s (slow backend) and hydrates in 2 chunks
+                    # must baseline ALL chunks with 0 translation calls!
                     page.evaluate("""app => {
                       if (app === 't3code') location.hash = '#/proj/async-old'
                       else history.replaceState(null, '', '/c/async-old')
                       document.querySelector('main').replaceChildren()
                       chatTranslationTick()
+                      // Simulate 2.5s slow backend load while empty, then chunk 1 + chunk 2 300ms apart.
+                      advance()
                       add(701, 'Old message one from backend')
+                      chatTranslationTick()
                       add(702, 'Old message two from backend')
                       advance()
                     }""", app)
                     self.assertEqual(page.evaluate('calls.length'), calls_before_switch)
+
+                    # New Conversation ('/' or '#/') -> user sends prompt -> app redirects to new UUID -> first reply MUST auto-translate!
+                    page.evaluate("""app => {
+                      if (app === 't3code') location.hash = '#/'
+                      else history.replaceState(null, '', '/')
+                      document.querySelector('main').replaceChildren()
+                      advance()
+                    }""", app)
+                    edit_q = page.locator('[contenteditable=true]')
+                    edit_q.fill('Check status please')
+                    edit_q.press('Enter')
+                    page.evaluate("""app => {
+                      if (app === 't3code') location.hash = '#/proj/brand-new'
+                      else history.replaceState(null, '', '/c/brand-new')
+                      add(801, 'First reply on brand new thread', true)
+                      advance()
+                    }""", app)
+                    self.assertEqual(page.evaluate('calls.length'), calls_before_switch + 1)
+                    self.assertEqual(page.evaluate('calls.at(-1)[3]'), 'First reply on brand new thread')
+                    page.evaluate("complete('اولین پاسخ توی گفتگوی جدید')")
+                    calls_before_switch = page.evaluate('calls.length')
 
                     page.evaluate("""app => {
                       if (app === 't3code') location.hash = '#/proj/chat-a'
