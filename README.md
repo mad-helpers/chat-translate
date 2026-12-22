@@ -19,7 +19,7 @@ Imagine you’re building a settings page. You type *Añade un modo oscuro y rec
 
 The film and screenshots use the ChatTranslate controls in isolated copies of the app layouts. All messages are fictional.
 
-For vibe coders and developers working through long agent sessions, **Smart** mode translates new replies in the background. **Manual** mode lets you spend provider quota only on the replies you choose. Both reuse cached translations locally. The English reply instruction asks the agent to keep deliverables in the language you requested.
+For vibe coders and developers working through long agent sessions, **Smart** mode translates new replies in the background. **Manual** mode lets you spend provider quota only on the replies you choose. Both reuse cached translations locally. Prompts stay clean by default; if your agent's global rules force another language, enable **Ask assistant to reply in English** in Settings.
 
 The toolbar runs inside the desktop app. A Python bridge handles translation and storage. Installation leaves the app binaries untouched and changes how Windows starts the apps.
 
@@ -80,7 +80,7 @@ The toolbar runs inside the desktop app. A Python bridge handles translation and
 
 Open the gear, choose **Interface language**, then choose **Chat language**. The custom field accepts a short language name or code (2–32 characters, up to three words). English is the other side of the conversation. Use an English name such as `Arabic` if a native spelling is not recognized. Detection is heuristic, especially for short Latin-script prompts.
 
-Enable **Review translated draft before sending** to pause after translating a prompt. Press Enter or Send again to submit the draft. Prompts detected as English can pass through with the English-reply instruction added. The review option applies to translated prompts.
+Enable **Review translated draft before sending** to pause after translating a prompt. Press Enter or Send again to submit the draft. By default, prompts are sent cleanly with no extra footer and already-English prompts submit natively; enable **Ask assistant to reply in English** if your workspace or global rules force replies in another language. The review option applies to translated prompts.
 
 ### Providers
 

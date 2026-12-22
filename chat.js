@@ -48,6 +48,7 @@
       secLang: 'Language', uiLang: 'Interface language', chatLang: 'Chat language (↔ English)',
       customLangPh: 'Or type any language (e.g. Arabic, French, Japanese, German)',
       secBehavior: 'Sending', reviewDraft: 'Review translated draft before sending',
+      replyInEn: 'Ask assistant to reply in English',
       secKeys: 'API Providers (Encrypted locally)',
       keySaved: 'Saved ••••••••', keyPlaceholder: 'Enter API key', clearKey: 'Clear',
       modelLabel: 'Model', secCli: 'Local CLI Models',
@@ -84,6 +85,7 @@
       secLang: '语言', uiLang: '界面语言', chatLang: '对话语言（↔ 英语）',
       customLangPh: '或输入任意语言（如 Japanese、French、Arabic、German）',
       secBehavior: '发送行为', reviewDraft: '发送前先检查英文草稿',
+      replyInEn: '要求助手用英语回复',
       secKeys: 'API 服务商（本地加密保存）',
       keySaved: '已保存 ••••••••', keyPlaceholder: '输入 API 密钥', clearKey: '清除',
       modelLabel: '模型', secCli: '本地 CLI 模型',
@@ -120,6 +122,7 @@
       secLang: 'زبان', uiLang: 'زبان رابط کاربری', chatLang: 'زبان گفتگو (↔ انگلیسی)',
       customLangPh: 'یا هر زبان دلخواهی بنویس (مثلاً Arabic، French، Japanese، German)',
       secBehavior: 'ارسال پیام', reviewDraft: 'بررسی پیش‌نویس انگلیسی قبل از ارسال',
+      replyInEn: 'درخواست پاسخ انگلیسی از دستیار',
       secKeys: 'سرویس‌های API (ذخیرهٔ رمزگذاری‌شده روی سیستم)',
       keySaved: 'ذخیره شده ••••••••', keyPlaceholder: 'کلید API را وارد کن', clearKey: 'حذف کلید',
       modelLabel: 'مدل', secCli: 'مدل‌های CLI محلی',
@@ -156,6 +159,7 @@
       secLang: 'Idioma', uiLang: 'Idioma de la interfaz', chatLang: 'Idioma del chat (↔ inglés)',
       customLangPh: 'O escribe cualquier idioma (ej. French, German, Japanese, Arabic)',
       secBehavior: 'Envío', reviewDraft: 'Revisar borrador en inglés antes de enviar',
+      replyInEn: 'Pedir al asistente que responda en inglés',
       secKeys: 'Proveedores API (cifrado local)',
       keySaved: 'Guardada ••••••••', keyPlaceholder: 'Introduce la clave API', clearKey: 'Borrar',
       modelLabel: 'Modelo', secCli: 'Modelos CLI locales',
@@ -344,6 +348,7 @@
             <input id="custom-lang" type="text" maxlength="32" autocomplete="off">
           </div>
           <label class="chk-row"><input id="review" type="checkbox"><span id="lbl-review"></span></label>
+          <label class="chk-row"><input id="reply-en" type="checkbox"><span id="lbl-reply-en"></span></label>
         </div>
         <div class="group">
           <h3 id="sec-keys" class="group-title"></h3>
@@ -402,7 +407,7 @@
   const bar = $('section.bar'), collapse = $('#collapse'), miniBusy = $('#mini-busy')
   const power = $('#power'), provider = $('#provider'), mode = $('#mode'), view = $('#show'), last = $('#last')
   const restore = $('#restore'), settingsBtn = $('#settings'), status = $('#status')
-  const backdrop = $('#backdrop'), dialog = $('#dialog'), review = $('#review')
+  const backdrop = $('#backdrop'), dialog = $('#dialog'), review = $('#review'), replyEn = $('#reply-en')
   const segUiLang = $('#seg-ui-lang'), segChatLang = $('#seg-chat-lang'), customLang = $('#custom-lang')
   const rtlLangRe = /^(?:fa|persian|farsi|فارسی|ar|arabic|عربی|عربي|العربية|he|hebrew|עברית|ur|urdu|اردو|ps|pashto|ku|kurdish|ckb|sd|sindhi|yi|yiddish)(?=$|[\s-])/i
   const nonLatinLangRe = /^(?:zh|chinese|中文|ja|japanese|日本語|ko|korean|한국어|ru|russian|русский|uk|ukrainian|hi|hindi|th|thai|el|greek|bn|bengali|ta|tamil)(?=$|[\s-])/i
@@ -655,7 +660,7 @@
   }
 
   function saveAppState() {
-    postStore({type: 'save', appState: {on, provider: provider.value, mode: mode.value, review: review.checked, collapsed, uiLang, targetLang}})
+    postStore({type: 'save', appState: {on, provider: provider.value, mode: mode.value, review: review.checked, replyEn: replyEn.checked, collapsed, uiLang, targetLang}})
   }
 
   setupDropdown(provider, providerItems, t3 ? 'Codex' : 'Antigravity', () => {
@@ -718,6 +723,7 @@
     else on = false
     if (['smart', 'auto', 'manual'].includes(initial.appState.mode)) mode.value = initial.appState.mode
     if (typeof initial.appState.review === 'boolean') review.checked = initial.appState.review
+    if (typeof initial.appState.replyEn === 'boolean') replyEn.checked = initial.appState.replyEn
     if (typeof initial.appState.collapsed === 'boolean') collapsed = initial.appState.collapsed
     if (initial.appState.uiLang && initial.appState.uiLang in I18N) uiLang = initial.appState.uiLang
     const savedTarget = cleanLang(initial.appState.targetLang)
@@ -798,6 +804,7 @@
     $('#lbl-chat-lang').textContent = tr('chatLang')
     customLang.placeholder = tr('customLangPh')
     $('#lbl-review').textContent = tr('reviewDraft')
+    $('#lbl-reply-en').textContent = tr('replyInEn')
     $('#sec-keys').textContent = tr('secKeys')
     $('#sec-cli').textContent = tr('secCli')
     $('#sec-custom').textContent = tr('secCustom')
@@ -982,6 +989,7 @@
     }
   }
   review.onchange = () => { saveAppState(); render() }
+  replyEn.onchange = () => { saveAppState(); render() }
   collapse.onclick = () => {
     collapsed = !collapsed
     if (collapsed) for (const close of menus) close()
@@ -1805,14 +1813,23 @@
         status.textContent = tr('msgChanged')
         return
       }
+      const addHint = replyEn.checked
+      if (!translatedPrompt && !addHint) {
+        status.textContent = ''
+        replay = true
+        const submitBtn = (button?.isConnected && !button.disabled && activeBox.contains(button)) ? button : findSendButton(activeBox)
+        if (submitBtn && !key?.ctrlKey && !key?.metaKey) submitBtn.click()
+        else el.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, ...key}))
+        return
+      }
       const hintLine = hint.trim()
       const alreadyHinted = s => s.includes(hintLine)
-      let after = alreadyHinted(english) ? english : english + hint
+      let after = (!addHint || alreadyHinted(english)) ? english : english + hint
       if (widgets.length) {
         after = english.split('⟦P⟧')
         if (after.length !== before.length || after.some(t => !t.trim() || /^[/@]/.test(t.trim()))) throw new Error('tokens')
         after = after.map((t, i) => before[i].replace(/\S[\s\S]*\S|\S/, () => t.trim()))
-        if (!alreadyHinted(after.join(' '))) after[after.length - 1] += ' ' + hintLine
+        if (addHint && !alreadyHinted(after.join(' '))) after[after.length - 1] += ' ' + hintLine
       }
       const ok = await replace(el, after, widgets)
       if (epoch !== generation || !el.isConnected || here !== threadKey()) return
@@ -1863,7 +1880,10 @@
       if (!isSendButton(button)) return
     }
     const value = read(el)
-    if (!sending && (!value || (el.querySelector(widget) ? !editableText(el).length : /^[/@]/.test(value)) ||
+    const hasWidget = !!el.querySelector(widget)
+    const source = hasWidget ? editableText(el).map(n => n.data).join('\n⟦P⟧\n') : value
+    if (!sending && (!value || (hasWidget ? !source : /^[/@]/.test(value)) ||
+        (!replyEn.checked && !needsEnTranslation(source)) ||
         draft && draft.el === el && draft.after === value && draft.valid && intact(el, draft.widgets))) return
     e.preventDefault()
     e.stopImmediatePropagation()

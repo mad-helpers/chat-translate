@@ -753,7 +753,14 @@ class Chat(unittest.TestCase):
                         page.locator('button[aria-label=Send]').click()
                     page.wait_for_function("sent.length===1", timeout=2500)
                     self.assertFalse(page.evaluate('!!window.attached'))
-                    self.assertTrue(page.evaluate('sent[0].startsWith("Do not change it.") && sent[0].includes("reply in English")'))
+                    # Default sends clean English without any appended "Please reply in English" footer.
+                    self.assertEqual(page.evaluate('sent[0].trim()'), 'Do not change it.')
+                    # Already-English prompts submit natively with zero extra translator calls when reply-in-English hint is off.
+                    calls_before_en = page.evaluate('calls.length')
+                    edit.fill("Check status please")
+                    edit.press('Enter')
+                    self.assertEqual(page.evaluate('sent.pop().trim()'), 'Check status please')
+                    self.assertEqual(page.evaluate('calls.length'), calls_before_en)
                     page.evaluate("document.querySelector('p').textContent='Finished.'")
                     layer = page.locator('.chat-markdown [data-chat-fa]')
                     self.assertEqual(page.locator('#mode').get_attribute('data-value'), "smart")
@@ -848,7 +855,7 @@ class Chat(unittest.TestCase):
                     edit.press('Enter')
                     page.wait_for_function('sent.length===2', timeout=2000)
                     text, intact = page.evaluate('sent.at(-1)')
-                    self.assertTrue(intact and all(t in text for t in ['Hello', 'chip', 'continue', 'reply in English']))
+                    self.assertTrue(intact and all(t in text for t in ['Hello', 'chip', 'continue']) and 'reply in English' not in text)
                     self.assertTrue(page.evaluate("!/private|data:|chip/.test(calls.at(-1)[2])"))
                     # Persian SOV empty leading chunk before inline <code> + RTL list/bdi isolation.
                     page.evaluate("""() => {
@@ -882,9 +889,10 @@ class Chat(unittest.TestCase):
                     self.assertIn('سلام', edit.inner_text())
                     self.assertIn('ادامه', edit.inner_text())
                     self.assertTrue(page.evaluate('objects.every(n=>n.isConnected)'))
-                    # Optional draft review checkbox inside Settings popup.
+                    # Optional draft review + opt-in "Ask assistant to reply in English" checkboxes inside Settings popup.
                     page.locator('#settings').click()
                     page.locator('#review').check()
+                    page.locator('#reply-en').check()
                     page.locator('#dlg-close').click()
                     edit.press('Enter')
                     page.locator('#restore').wait_for(state='visible', timeout=2000)
@@ -897,6 +905,7 @@ class Chat(unittest.TestCase):
                     self.assertEqual(sent_text.count('Please reply in English.'), 1)
                     page.locator('#settings').click()
                     page.locator('#review').uncheck()
+                    page.locator('#reply-en').uncheck()
                     page.locator('#dlg-close').click()
                     page.evaluate('removeChatTranslate()')
                     self.assertEqual(layer.count(), 0)
