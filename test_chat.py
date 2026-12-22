@@ -430,6 +430,11 @@ class Chat(unittest.TestCase):
                     if app == 'Antigravity':
                         page.evaluate("history.replaceState(null,'','/c/chat-a?project=p1&tab=sidecar');advance()")
                         self.assertEqual(page.locator('[data-chat-fa]').count(), 5)
+                    else:
+                        # Clicking an inline citation link appends #assistant-citation=... and must keep the same thread.
+                        page.evaluate("location.hash='#/proj/chat-a#assistant-citation=abc123';advance()")
+                        self.assertEqual(page.locator('[data-chat-fa]').count(), 5)
+                        self.assertFalse(any('#assistant-citation=' in (s.get('thread') or '') for s in page.evaluate('saved')))
 
                     calls_before_switch = page.evaluate('calls.length')
                     page.evaluate("""app => {
@@ -763,7 +768,7 @@ class Chat(unittest.TestCase):
             page.evaluate('finish()')
             page.wait_for_function('sent.length===2', timeout=2500)
             self.assertEqual(edit.locator('hr').get_attribute('source'), '---')
-            # T3 ProseMirror remounts React NodeView citation chips (and empties old detached wrappers) on RTL->LTR flip.
+            # T3 ProseMirror remounts React NodeView citation chips asynchronously: empty shell at ~30ms, portal commits at ~70ms.
             page.evaluate("""() => {
               el.innerHTML = '<p dir="rtl"><span class="react-renderer node-composer-citation" contenteditable="false"><a data-markdown-copy="[Assistant quote](t3-citation://v1/p/t/m?text=quote1)" href="#cite-1">quote1</a></span>  سلام اول</p><p dir="rtl"><span class="react-renderer node-composer-citation" contenteditable="false"><a data-markdown-copy="[Assistant quote](t3-citation://v1/p/t/m?text=quote2)" href="#cite-2">quote2</a></span> سلام دوم</p>'
               const prevOnInput = el.oninput
@@ -771,11 +776,16 @@ class Chat(unittest.TestCase):
                 prevOnInput?.()
                 setTimeout(() => {
                   for (const chip of el.querySelectorAll('.node-composer-citation')) {
-                    const clone = chip.cloneNode(true)
-                    chip.replaceWith(clone)
+                    const html = chip.innerHTML
+                    const shell = document.createElement('span')
+                    shell.className = chip.className
+                    shell.setAttribute('contenteditable', 'false')
+                    chip.replaceWith(shell)
                     chip.replaceChildren()
+                    // Portal hydrates 40ms later (t=70ms, across the initial 40ms post-replace check!).
+                    setTimeout(() => { shell.innerHTML = html }, 40)
                   }
-                }, 10)
+                }, 30)
               }
             }""")
             edit.press('Enter')
@@ -1028,10 +1038,10 @@ class Chat(unittest.TestCase):
                     text, intact = page.evaluate('sent.at(-1)')
                     self.assertTrue(intact and all(t in text for t in ['Hello', 'chip', 'continue']) and 'reply in English' not in text)
                     self.assertTrue(page.evaluate("!/private|data:|chip/.test(calls.at(-1)[2])"))
-                    # Persian SOV empty leading chunk before inline <code> + RTL list/bdi isolation.
+                    # Persian SOV empty leading chunk before inline <code> + RTL list/bdi isolation + markers inside <code>.
                     page.evaluate("""() => {
                       let el=document.querySelector('.chat-markdown')
-                      el.insertAdjacentHTML('beforeend','<ul><li>Updated v2.1 (+12%) in bridge.py</li></ul><p>Fixed <code>bridge.py</code></p>')
+                      el.insertAdjacentHTML('beforeend','<ul><li>Updated v2.1 (+12%) in bridge.py</li></ul><p>Fixed <code>bridge.py</code> with <code>⟦S⟧</code></p>')
                       window.sovOriginal = el.lastElementChild.innerHTML
                     }""")
                     page.evaluate(r"""() => {
@@ -1040,7 +1050,7 @@ class Chat(unittest.TestCase):
                         const [id,p,d,t] = JSON.parse(data)
                         if (t.includes('Updated v2.1')) {
                           calls.push([p,d,t])
-                          setTimeout(() => chatResult(id, 'نسخه v2.1 (+12%) در bridge.py آپدیت شد\n⟦P⟧\n⟦B⟧ درست شد', ''), 40)
+                          setTimeout(() => chatResult(id, 'نسخه v2.1 (+12%) در bridge.py آپدیت شد\n⟦P⟧\n⟦B⟧ با ⟦B⟧ درست شد', ''), 40)
                         } else prev(data)
                       }
                     }""")

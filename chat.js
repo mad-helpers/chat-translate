@@ -642,7 +642,7 @@
 
   function threadKey() {
     const url = new URL(location.href)
-    if (t3) return 't3:' + (url.hash || url.pathname).split('?')[0].replace(/\/+$/, '')
+    if (t3) return 't3:' + (url.hash || url.pathname).split('?')[0].replace(/(?!^)#.*$/, '').replace(/\/+$/, '')
     return 'ag:' + url.pathname.replace(/\/+$/, '')
   }
   const isChatThread = key => t3
@@ -1255,12 +1255,21 @@
     return false
   }
 
+  function hasMarkerText(el) {
+    if (!/⟦[PSEB]⟧/.test(el.textContent)) return false
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    while (w.nextNode()) {
+      if (/⟦[PSEB]⟧/.test(w.currentNode.data) && !el.contains(w.currentNode.parentElement.closest(special))) return true
+    }
+    return false
+  }
+
   function proseParts(node) {
     const markdown = t3 && node.querySelector('.chat-markdown')
     return Array.from(node.querySelectorAll(prose)).filter(el =>
       (!markdown || el.closest('.chat-markdown')) && (layers.has(el) || el.getClientRects().length) &&
       !el.closest(special + ',[data-chat-fa],details:not([open]),[data-testid=worked-for-collapsible],[data-testid=turn-cards-container]') &&
-      !node.contains(el.parentElement.closest(prose)) && el.textContent.trim() && !/⟦[PSEB]⟧/.test(el.textContent))
+      !node.contains(el.parentElement.closest(prose)) && el.textContent.trim() && !hasMarkerText(el))
   }
 
   function answer(node) {
@@ -1820,7 +1829,8 @@
     el.focus()
     const selection = getSelection()
     const isLexical = el.dataset.lexicalEditor === 'true'
-    const isProseMirror = t3 && !!el.pmViewDesc
+    // Isolated worlds cannot see main-world JS properties like el.pmViewDesc; check ProseMirror's DOM class instead.
+    const isProseMirror = t3 && el.classList.contains('ProseMirror')
     if (widgets.length) {
       const nodes = editableText(el)
       if (nodes.length !== text.length) return false
@@ -1923,6 +1933,12 @@
       const exactMatch = ok && normalize(actual) === expected
       draft = {el, before, widgets, after: read(el), valid: exactMatch}
       await new Promise(resolve => setTimeout(resolve, 40))
+      // ProseMirror/Lexical may remount React widget portals asynchronously (empty shell briefly after RTL->LTR flip).
+      for (let i = 0; widgets.length && i < 10 && epoch === generation && el.isConnected && here === threadKey() &&
+          (read(el) !== draft.after || !intact(el, widgets)) &&
+          normalize(editableText(el).map(n => n.data).join(' ')) === expected; i++) {
+        await new Promise(resolve => setTimeout(resolve, 25))
+      }
       if (epoch !== generation || !el.isConnected || here !== threadKey()) {
         if (epoch === generation) status.textContent = ''
         return
@@ -2076,6 +2092,7 @@
         (refAnchor >= 0 ? i > refAnchor : seenIds.size === 0 && i === nodes.length - 1))))
       const row = addRow(message, fresh, id)
       row.final = t3 ? node.classList.contains('pb-4') : i === nodes.length - 1
+      if (unseenOnKnown && row.final) row.changed = 0
       if (remembered.size >= 300) remembered.delete(remembered.keys().next().value)
       remembered.set(id, message.text)
       // Only record/refresh IDs at or below refAnchor (or first-time baseline) so old history never evicts newest IDs.
