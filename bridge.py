@@ -682,9 +682,23 @@ async def serve(url, app):
                 task_id, provider, lang, body = json.loads(data)
                 if type(task_id) is not int:
                     return
-                async with background if lang != "en" else nullcontext():
-                    async with limits:
-                        value = await asyncio.to_thread(translate_cached, provider, lang, body, cancel_ev)
+                clean_lang = sanitize_lang(lang)
+                # Fast path: return 100% SQLite cache hits immediately without waiting behind background pre-translation.
+                cached_hit = None
+                if clean_lang != "en":
+                    parts = body.split("\n⟦P⟧\n")
+                    raw = await asyncio.to_thread(st.lookup, clean_lang, parts)
+                    ok_map = {s: d for s, d in raw.items() if _valid_pair(s, d, clean_lang)}
+                    if all(p in ok_map or is_already_target(p, clean_lang) for p in parts):
+                        cached_hit = "\n⟦P⟧\n".join(ok_map.get(p, p) for p in parts)
+                        if ok_map:
+                            await asyncio.to_thread(st.record_usage, provider, {}, 0, 0, sum(1 for p in parts if p in ok_map))
+                if cached_hit is not None:
+                    value = cached_hit
+                else:
+                    async with background if clean_lang != "en" else nullcontext():
+                        async with limits:
+                            value = await asyncio.to_thread(translate_cached, provider, clean_lang, body, cancel_ev)
                 reply = [task_id, value, ""]
             except requests.HTTPError as error:
                 log_err("http", error)
@@ -765,9 +779,32 @@ async def serve(url, app):
                     err_body = {} if kind == "lookup" else {"ok": False, "error": "error"}
                     await send("Runtime.evaluate", expression="globalThis.chatStoreResult?.(" + json.dumps([req_id, err_body], ensure_ascii=False) + ")", contextId=ctx)
 
+        def _t3_streaming_threads() -> list[str]:
+            if app != "t3code" or not T3_STATE_DB.is_file():
+                return []
+            try:
+                con = sqlite3.connect(f"file:{T3_STATE_DB}?mode=ro", uri=True, timeout=0.5)
+                try:
+                    rows = con.execute(
+                        "SELECT DISTINCT thread_id FROM orchestration_v2_projection_messages "
+                        "WHERE role='assistant' AND streaming=1 LIMIT 6"
+                    ).fetchall()
+                finally:
+                    con.close()
+                return [r[0] for r in rows if r[0]]
+            except sqlite3.Error:
+                return []
+
+        if app == "t3code" and app_st.get("on") and app_st.get("mode", "smart") != "manual":
+            now_init = time.time()
+            for st_tid in await asyncio.to_thread(_t3_streaming_threads):
+                wm, seen = await asyncio.to_thread(_bg_watermark, app, st_tid)
+                watched[st_tid] = {"expires": now_init + 900, "wm": wm, "seen": seen}
+
         async def pretranslate_watched():
             nonlocal bg_busy
-            if bg_busy or not _MD or not app_st.get("on") or app_st.get("mode", "smart") == "manual":
+            # Never contend with an active-tab translation or manual click.
+            if bg_busy or tx_workers or not _MD or not app_st.get("on") or app_st.get("mode", "smart") == "manual":
                 return
             now = time.time()
             for tid in [k for k, v in watched.items() if now > v["expires"]]:
@@ -781,11 +818,11 @@ async def serve(url, app):
                 if target_lang == "en":
                     return
                 for tid, entry in list(watched.items()):
-                    if cancel_ev.is_set() or tid == active_thread or not app_st.get("on") or app_st.get("mode", "smart") == "manual":
+                    if cancel_ev.is_set() or tx_workers or tid == active_thread or not app_st.get("on") or app_st.get("mode", "smart") == "manual":
                         continue
                     msgs = await asyncio.to_thread(_bg_new_messages, app, tid, entry["wm"], entry["seen"])
                     for mid, text in msgs:
-                        if cancel_ev.is_set() or tid == active_thread:
+                        if cancel_ev.is_set() or tx_workers or tid == active_thread:
                             break
                         raw_blocks = md_to_blocks(text)
                         parts = []

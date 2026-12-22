@@ -1032,6 +1032,15 @@
     for (const [src, val] of pairs) {
       if (src && val) remember(cacheKey(ld, src), val)
     }
+    if (ld !== targetLang) return
+    let updated = false
+    for (const row of rows.values()) {
+      if (row.state !== 'ready' && row.state !== 'busy' && row.node.isConnected) {
+        const cur = answer(row.node)
+        if (cur?.text === row.text && restoreCached(row, cur)) updated = true
+      }
+    }
+    if (updated) render()
   }
   function lookupDisk(sources) {
     if (typeof globalThis.chatStore !== 'function' || !sources.length) return Promise.resolve({})
@@ -1491,6 +1500,11 @@
       updateButton(row)
       render()
     } else {
+      const current = answer(row.node)
+      if (current?.text === row.text && restoreCached(row, current)) {
+        render()
+        return
+      }
       row.manual = true
       if (row.state !== 'busy') {
         row.error = ''
