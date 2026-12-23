@@ -1,0 +1,51 @@
+{
+  "English": {
+    "in": 84,
+    "out": 186,
+    "total": 270,
+    "usd": 0.008112,
+    "credits": 0.2028
+  },
+  "Persian": {
+    "in": 161,
+    "out": 329,
+    "total": 490,
+    "usd": 0.014448,
+    "credits": 0.3612
+  },
+  "Spanish": {
+    "in": 114,
+    "out": 230,
+    "total": 344,
+    "usd": 0.010112,
+    "credits": 0.2528
+  },
+  "German": {
+    "in": 126,
+    "out": 262,
+    "total": 388,
+    "usd": 0.011488,
+    "credits": 0.2872
+  },
+  "Chinese": {
+    "in": 97,
+    "out": 209,
+    "total": 306,
+    "usd": 0.009136,
+    "credits": 0.2284
+  },
+  "Arabic": {
+    "in": 125,
+    "out": 255,
+    "total": 380,
+    "usd": 0.0112,
+    "credits": 0.28
+  },
+  "Luna": {
+    "in": 1714,
+    "out": 413,
+    "total": 2127,
+    "usd": 0.00037789999999999997,
+    "credits": 0.0094475
+  }
+}

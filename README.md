@@ -8,6 +8,55 @@ ChatTranslate puts translation inside **T3 Code** and **Antigravity** on Windows
 
 [Download the 36-second film · MP4, 1080p](https://github.com/mad-helpers/chat-translate/releases/download/v1.0.1/ChatTranslate.mp4) · [Install on Windows](#installation-and-windows-auto-start) · [Choose a provider](#providers) · [Privacy](#security-and-privacy-architecture)
 
+## Benchmarks
+
+[![The same 75 prompts and 894 reply blocks used 90,342 tokens in Persian and 69,065 in English, a 23.6% reduction before translation overhead.](docs/benchmarks/01-paired-text.png)](docs/benchmarks/01-paired-text.png)
+
+The English text used fewer tokens. How much quota you save depends on what the translator uses. The Antigravity trial was inconclusive, and the Codex and free API key comparisons use estimated costs.
+
+[View all nine charts (PDF)](docs/benchmarks/ChatTranslate-Benchmarks.pdf) · [Methods, sample prompts and data](docs/benchmarks/README.md)
+
+<details>
+<summary><strong>Six languages</strong> · Token counts and estimated costs for the same coding tasks</summary>
+
+![Ten matched exchanges used 270 tokens in English, 306 in Chinese, 344 in Spanish, 380 in Arabic, 388 in German and 490 in Persian.](docs/benchmarks/02-languages.png)
+
+</details>
+
+<details>
+<summary><strong>Antigravity</strong> · Weekly quota and CLI translation tokens</summary>
+
+![In one trial, the weekly quota meter varied more while idle than the apparent saving from translating.](docs/benchmarks/03-antigravity-quota.png)
+
+![Across 287 historical translation turns, cached input accounted for 52.5% of 11.49 million CLI tokens.](docs/benchmarks/04-antigravity-tokens.png)
+
+</details>
+
+<details>
+<summary><strong>Codex</strong> · Translation costs and the break-even point</summary>
+
+![For 1,000 sample exchanges, English with Luna translation cost an estimated $0.849 versus $1.445 for direct Persian, excluding CLI overhead.](docs/benchmarks/05-codex.png)
+
+![About 2,979 additional uncached input tokens per Luna call would erase the estimated saving.](docs/benchmarks/06-codex-break-even.png)
+
+</details>
+
+<details>
+<summary><strong>Free API keys</strong> · OpenRouter and NVIDIA NIM</summary>
+
+![With eligible free translation, the assistant text alone costs an estimated $0.811 per 1,000 English exchanges.](docs/benchmarks/07-free-api-keys.png)
+
+</details>
+
+<details>
+<summary><strong>Performance</strong> · Batching and screen scan time</summary>
+
+![Replaying 868 blocks in a full queue cut requests from 145 to 55. With four blocks ready at a time, request counts stayed the same.](docs/benchmarks/08-batching.png)
+
+![Median local scan time for 50 translated replies fell from 7.9 to 3.4 milliseconds, excluding network and translation time.](docs/benchmarks/09-screen-speed.png)
+
+</details>
+
 ## From idea to working code
 
 Imagine you’re building a settings page. You type *Añade un modo oscuro y recuerda mi elección.* Your agent gets *Add dark mode and remember my choice.* When it explains where the preference lives, you can read the reply in Spanish while `localStorage` stays exactly as written.

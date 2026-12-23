@@ -1,0 +1,61 @@
+Language	Prompt	Reply
+English	Add a dark theme and remember my choice.	I added a theme switch. Your choice is saved locally and restored when you reopen the app.
+Persian	یک تم تیره اضافه کن و انتخابم را به خاطر بسپار.	کلید تغییر تم را اضافه کردم. انتخابت روی دستگاه ذخیره می‌شود و وقتی برنامه را دوباره باز کنی، همان تم برمی‌گردد.
+Spanish	Añade un tema oscuro y recuerda mi elección.	Añadí un selector de tema. Tu elección se guarda en el dispositivo y se recupera al volver a abrir la aplicación.
+German	Füge ein dunkles Design hinzu und merke dir meine Auswahl.	Ich habe einen Schalter für das Design hinzugefügt. Deine Auswahl wird lokal gespeichert und beim erneuten Öffnen der App wiederhergestellt.
+Chinese	添加深色主题并记住我的选择。	我添加了主题切换开关。你的选择会保存在本地，重新打开应用时会自动恢复。
+Arabic	أضف مظهرًا داكنًا وتذكّر اختياري.	أضفت مفتاحًا لتغيير المظهر. يُحفظ اختيارك على الجهاز ويُستعاد عند فتح التطبيق من جديد.
+English	Why does the search box lose focus after I type?	Each keystroke creates a new input field. Keep the same field and update only the results.
+Persian	چرا وقتی تایپ می‌کنم کادر جست‌وجو فوکوس را از دست می‌دهد؟	با هر بار فشردن کلید یک کادر ورودی جدید ساخته می‌شود. همان کادر را نگه دار و فقط نتایج را به‌روز کن.
+Spanish	¿Por qué el buscador pierde el foco cuando escribo?	Cada pulsación crea un campo nuevo. Conserva el mismo campo y actualiza solo los resultados.
+German	Warum verliert das Suchfeld beim Tippen den Fokus?	Jeder Tastendruck erzeugt ein neues Eingabefeld. Behalte dasselbe Feld und aktualisiere nur die Ergebnisse.
+Chinese	为什么我一打字，搜索框就会失去焦点？	每按一次键都会创建新的输入框。保留原来的输入框，只更新搜索结果。
+Arabic	لماذا يفقد حقل البحث التركيز عندما أكتب؟	كل ضغطة على لوحة المفاتيح تنشئ حقل إدخال جديدًا. أبقِ الحقل نفسه وحدّث النتائج فقط.
+English	Make the upload button work on mobile.	I increased the touch area and fixed the file picker. The desktop layout stays the same.
+Persian	دکمهٔ بارگذاری را برای موبایل درست کن.	ناحیهٔ لمس را بزرگ‌تر کردم و مشکل انتخاب فایل را برطرف کردم. چیدمان دسکتاپ همان قبلی است.
+Spanish	Haz que el botón de subida funcione en el móvil.	Amplié la zona táctil y corregí el selector de archivos. El diseño de escritorio sigue igual.
+German	Sorge dafür, dass der Upload-Button auf dem Handy funktioniert.	Ich habe die Berührungsfläche vergrößert und die Dateiauswahl repariert. Das Desktop-Layout bleibt unverändert.
+Chinese	让上传按钮在手机上也能正常使用。	我扩大了触控区域，修复了文件选择器。桌面布局保持不变。
+Arabic	اجعل زر الرفع يعمل على الهاتف.	وسّعت مساحة اللمس وأصلحت أداة اختيار الملفات. بقي تخطيط سطح المكتب كما هو.
+English	Can we make this page load faster?	Load the first image immediately and defer the rest until they are near the viewport.
+Persian	می‌توانیم کاری کنیم این صفحه سریع‌تر بارگذاری شود؟	تصویر اول را بلافاصله بارگذاری کن و بقیه را وقتی بارگذاری کن که به محدودهٔ دید نزدیک می‌شوند.
+Spanish	¿Podemos hacer que esta página cargue más rápido?	Carga la primera imagen de inmediato y aplaza las demás hasta que estén cerca del área visible.
+German	Können wir die Ladezeit dieser Seite verkürzen?	Lade das erste Bild sofort und die übrigen erst dann, wenn sie sich dem sichtbaren Bereich nähern.
+Chinese	能让这个页面加载得更快吗？	立即加载第一张图片，等其余图片接近可视区域时再加载。
+Arabic	هل يمكننا تسريع تحميل هذه الصفحة؟	حمّل الصورة الأولى فورًا وأجّل تحميل البقية حتى تقترب من الجزء المرئي من الصفحة.
+English	Stop the form from sending duplicate requests.	The submit button now stays disabled until the server responds. If the request fails, you can retry.
+Persian	جلوی ارسال درخواست تکراری از فرم را بگیر.	حالا دکمهٔ ارسال تا وقتی سرور پاسخ بدهد غیرفعال می‌ماند. اگر درخواست ناموفق بود، می‌توانی دوباره تلاش کنی.
+Spanish	Evita que el formulario envíe solicitudes duplicadas.	El botón de envío queda desactivado hasta que responde el servidor. Si la solicitud falla, puedes volver a intentarlo.
+German	Verhindere, dass das Formular doppelte Anfragen sendet.	Die Schaltfläche zum Absenden bleibt deaktiviert, bis der Server antwortet. Scheitert die Anfrage, kannst du es erneut versuchen.
+Chinese	防止表单重复发送请求。	提交按钮现在会保持禁用状态，直到服务器响应。如果请求失败，你可以重试。
+Arabic	امنع النموذج من إرسال طلبات مكررة.	يظل زر الإرسال معطلًا الآن حتى يرد الخادم. إذا فشل الطلب يمكنك المحاولة مرة أخرى.
+English	Check whether the export includes hidden columns.	The export only includes visible columns. I added a test to keep hidden data out of the file.
+Persian	بررسی کن که آیا ستون‌های مخفی هم در خروجی می‌آیند.	خروجی فقط شامل ستون‌های قابل‌مشاهده است. یک آزمون اضافه کردم تا داده‌های مخفی وارد فایل نشوند.
+Spanish	Comprueba si la exportación incluye las columnas ocultas.	Solo se exportan las columnas visibles. Añadí una prueba para evitar que los datos ocultos entren en el archivo.
+German	Prüfe, ob ausgeblendete Spalten exportiert werden.	Der Export enthält nur sichtbare Spalten. Ich habe einen Test ergänzt, damit ausgeblendete Daten nicht in die Datei gelangen.
+Chinese	检查导出文件是否包含隐藏列。	只会导出可见列。我添加了一个测试，确保隐藏数据不会写入文件。
+Arabic	تحقق مما إذا كان التصدير يشمل الأعمدة المخفية.	يشمل التصدير الأعمدة الظاهرة فقط. أضفت اختبارًا لمنع إدراج البيانات المخفية في الملف.
+English	Show an error when the connection drops.	I added a connection warning. It disappears automatically when the app reconnects.
+Persian	وقتی اتصال قطع می‌شود خطا نشان بده.	هشدار قطع اتصال را اضافه کردم. وقتی برنامه دوباره وصل شود، هشدار خودبه‌خود ناپدید می‌شود.
+Spanish	Muestra un error cuando se pierda la conexión.	Añadí un aviso de conexión. Desaparece automáticamente cuando la aplicación se vuelve a conectar.
+German	Zeige einen Fehler an, wenn die Verbindung abbricht.	Ich habe eine Verbindungswarnung hinzugefügt. Sie verschwindet automatisch, sobald die App wieder verbunden ist.
+Chinese	连接断开时显示错误提示。	我添加了连接警告。应用重新连接后，警告会自动消失。
+Arabic	اعرض رسالة خطأ عند انقطاع الاتصال.	أضفت تحذيرًا بشأن الاتصال. يختفي تلقائيًا عندما يتصل التطبيق من جديد.
+English	What changed in the latest update?	Search now ignores letter case, and the results are sorted by date with the newest items first.
+Persian	در آخرین به‌روزرسانی چه چیزی تغییر کرد؟	جست‌وجو دیگر به بزرگی و کوچکی حروف حساس نیست و نتایج به ترتیب تاریخ از جدیدترین مورد نمایش داده می‌شوند.
+Spanish	¿Qué cambió en la última actualización?	La búsqueda ya no distingue entre mayúsculas y minúsculas y los resultados se ordenan por fecha, con los más recientes primero.
+German	Was hat sich beim letzten Update geändert?	Die Suche ignoriert jetzt die Groß- und Kleinschreibung. Die Ergebnisse sind nach Datum sortiert, die neuesten zuerst.
+Chinese	最近一次更新有哪些变化？	搜索现在不区分大小写，结果按日期排序，最新的排在最前面。
+Arabic	ما الذي تغيّر في التحديث الأخير؟	لم يعد البحث يميّز بين الأحرف الكبيرة والصغيرة، وتُرتّب النتائج حسب التاريخ من الأحدث إلى الأقدم.
+English	Keep my draft when I switch tabs.	The draft is saved before you leave the tab. When you return, the editor restores the text and cursor position.
+Persian	وقتی بین زبانه‌ها جابه‌جا می‌شوم پیش‌نویسم را نگه دار.	پیش از ترک زبانه، پیش‌نویس ذخیره می‌شود. وقتی برگردی، ویرایشگر متن و محل نشانگر را بازیابی می‌کند.
+Spanish	Conserva mi borrador cuando cambie de pestaña.	El borrador se guarda antes de salir de la pestaña. Al volver, el editor recupera el texto y la posición del cursor.
+German	Behalte meinen Entwurf beim Wechseln des Tabs.	Der Entwurf wird vor dem Verlassen des Tabs gespeichert. Bei deiner Rückkehr stellt der Editor Text und Cursorposition wieder her.
+Chinese	切换标签页时保留我的草稿。	离开标签页前会保存草稿。返回时，编辑器会恢复文本和光标位置。
+Arabic	احتفظ بمسودتي عندما أتنقل بين علامات التبويب.	تُحفظ المسودة قبل مغادرة علامة التبويب. عند العودة يستعيد المحرر النص وموضع المؤشر.
+English	Add a keyboard shortcut to close the panel.	Press Escape to close the panel. Focus returns to the button that opened it.
+Persian	یک میان‌بر صفحه‌کلید برای بستن پنل اضافه کن.	برای بستن پنل کلید Escape را بزن. فوکوس به دکمه‌ای برمی‌گردد که پنل را باز کرده بود.
+Spanish	Añade un atajo de teclado para cerrar el panel.	Pulsa Escape para cerrar el panel. El foco vuelve al botón que lo abrió.
+German	Füge ein Tastenkürzel zum Schließen des Bereichs hinzu.	Drücke Escape, um den Bereich zu schließen. Der Fokus kehrt zur Schaltfläche zurück, die ihn geöffnet hat.
+Chinese	添加一个关闭面板的快捷键。	按 Escape 关闭面板。焦点会回到打开面板的按钮上。
+Arabic	أضف اختصارًا للوحة المفاتيح لإغلاق اللوحة.	اضغط على Escape لإغلاق اللوحة. يعود التركيز إلى الزر الذي فتحها.
