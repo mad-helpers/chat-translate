@@ -20,7 +20,7 @@ foreach ($entry in $links) {
     $file = Join-Path $desktop ($entry[0]+'.lnk')
     if ((Test-Path -LiteralPath $file) -and !$shell.CreateShortcut($file).Arguments.Contains($launch)) { throw "Shortcut exists $file" }
 }
-foreach ($name in 'launch.py','bridge.py','translate.py','chat.js') {
+foreach ($name in 'launch.py','quota.py','bridge.py','translate.py','chat.js') {
     $source = Join-Path $PSScriptRoot $name
     Copy-Item -Force -LiteralPath $source -Destination $root
     if ((Get-FileHash -LiteralPath $source).Hash -ne (Get-FileHash -LiteralPath (Join-Path $root $name)).Hash) { throw "Copy failed $name" }

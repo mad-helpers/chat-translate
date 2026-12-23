@@ -4,6 +4,7 @@ import re
 import runpy
 import sqlite3
 import tempfile
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
@@ -14,6 +15,7 @@ from unittest.mock import patch
 from playwright.sync_api import sync_playwright
 
 import bridge
+import quota
 import translate as tr_mod
 from translate import MODELS, translate, translate_meta
 
@@ -60,6 +62,133 @@ class Chat(unittest.TestCase):
         ]
         for fg, bg, limit in pairs:
             self.assertGreaterEqual(ratio(fg, bg), limit, f"{fg} on {bg}")
+
+    def test_cli_effort_selection(self):
+        codex = {"models": [{"slug":"example","supported_reasoning_levels":[{"effort":"high"}]},
+                            {"slug":"hidden","visibility":"hide"}]}
+        (tr_mod.PRIVATE / 'models_cache.json').write_text(json.dumps(codex))
+        with patch.dict(tr_mod.os.environ, CODEX_HOME=str(tr_mod.PRIVATE)), patch('translate.subprocess.run') as cmd:
+            cmd.return_value = SimpleNamespace(returncode=0, stdout=b"gemini-neon-high\tNeon\ngemini-neon-low\tNeon\nclaude-fixed\tFixed\n")
+            catalog = tr_mod._read_models()
+        self.assertEqual(catalog, {"Codex":{"example":["high"]}, "Antigravity":{"gemini-neon":["low","high"],"claude-fixed":[]}})
+        with patch.object(tr_mod, "_catalog", catalog):
+            saved = tr_mod.save_provider_config({"Codex":"example","Antigravity":"gemini-neon-low"},
+                                                efforts={"Codex":"high","Antigravity":"high"})
+            self.assertEqual(saved["models"]["Antigravity"], "gemini-neon-high")
+            self.assertEqual(tr_mod.load_provider_config()["efforts"], saved["efforts"])
+            for bad in [{"Codex":"low"}, {"Antigravity":"max"}, {"Antigravity":"--help"}, {"NVIDIA":"high"}]:
+                with self.assertRaisesRegex(ValueError, "model"):
+                    tr_mod.save_provider_config(efforts=bad)
+            with self.assertRaisesRegex(ValueError, "model"):
+                tr_mod.save_provider_config({"Antigravity":"--help"})
+            with patch.object(tr_mod._agy_workers["fa"], "ask") as ask:
+                tr_mod.cli("Antigravity", "sample")
+                ask.assert_called_once_with("sample", model="gemini-neon-high", lang="fa", effort="high")
+            with patch("translate.subprocess.run") as cmd:
+                cmd.return_value = SimpleNamespace(returncode=0,stdout=b'{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}')
+                tr_mod.cli("Codex", "sample")
+                self.assertIn('model_reasoning_effort="high"', cmd.call_args.args[0])
+                self.assertIn("example", cmd.call_args.args[0])
+            worker = tr_mod._AgyWorker()
+            worker._proc = SimpleNamespace(poll=lambda: None)
+            worker._model, worker._lang, worker._effort = "gemini-neon-high", "fa", "low"
+            with patch.object(worker, "_stop_locked", side_effect=RuntimeError("rotate")), \
+                    patch.object(tr_mod, "_active_agy_cred_stamp", return_value=None):
+                with self.assertRaisesRegex(RuntimeError, "rotate"):
+                    worker._ensure_locked("gemini-neon-high", "fa", "high")
+            worker._proc = None
+
+    def test_quota_meter(self):
+        def group(name, value):
+            return dict(name=name, buckets=[dict(window="5h"), dict(window="weekly", remaining_fraction=value,
+                                                                   reset_time="2030-01-02T00:00:00Z")])
+        groups = [group("Gemini Models", .75), group("Claude and GPT models", .4)]
+        raw = dict(num_turns=0, command=dict(name="usage", data=dict(groups=groups)))
+        self.assertEqual(quota.weekly(raw, "gemini-test")[2], .75)
+        self.assertEqual(quota.weekly(raw, "claude-test")[2], .4)
+        for model in ["unknown", "gpt-test"]:
+            with self.assertRaises(ValueError):
+                quota.weekly(dict(raw, num_turns=1), model)
+        groups.append(group("Gemini Models", .5))
+        with self.assertRaises(ValueError):
+            quota.weekly(raw, "gemini-test")
+        start = (10, 'profile', 'Gemini', 300, .5)
+        for end in [(20,'changed','Gemini',300,.4), (20,'profile','Other',300,.4),
+                    (20,'profile','Gemini',400,.4), (20,'profile','Gemini',300,.6), (305,'profile','Gemini',300,.4)]:
+            with self.assertRaises(ValueError):
+                quota.drop(start, end)
+
+    @patch.object(tr_mod, '_active_agy_cred_stamp', return_value=('stamp', 1, 2))
+    def test_quota_windows(self, stamp):
+        path = tr_mod.PRIVATE / 'sample.db'
+        store = bridge.Store(path)
+        self.addCleanup(store.close)
+        key = quota.current()[2]
+        now = int(time.time())
+        readings = [(now-600+i*120,key,'Gemini',now+3600,r) for i,r in enumerate([.9,.9,.899,.899,.897,.896])]
+        baseline = None
+        with patch('quota.read_meter',side_effect=readings):
+            for i, n in enumerate([0,0,1,0,2,1]):
+                with patch('time.time',return_value=readings[i][0]-50):
+                    for j in range(n):
+                        store.record_usage("Antigravity", {"input_tokens":10}, 20, 2, lane="reply", rejected=j==1)
+                    store.record_usage("Antigravity", {}, 0, 0, cache_hits=1)
+                    store.record_usage("Codex", {}, 20, 2, lane="prompt")
+                with patch('time.time',return_value=readings[i][0]):
+                    baseline = quota.poll(path, baseline)
+        report = bridge.usage_history(path)['quota']
+        self.assertNotIn(key,json.dumps(report))
+        for stat in report['periods'].values():
+            self.assertEqual((stat['windows'],stat['idle'],stat['calls'],stat['measured']), (3,2,4,4))
+            self.assertAlmostEqual(stat['perCall'], .1)
+            self.assertAlmostEqual(stat['total'], .4)
+            self.assertAlmostEqual(stat['hours11'], 26.4)
+            self.assertLessEqual(stat['low'],stat['perCall'])
+            self.assertGreaterEqual(stat['high'],stat['perCall'])
+        self.assertIsNone(quota.estimate([(120,1,.1)]*2, [(120,0)]*2))
+        self.assertIsNone(quota.estimate([(120,1,.1)]*3, [(120,.2)]*2))
+        self.assertAlmostEqual(quota.estimate([(120,1,.1)]*3, [(120,.04)]*2)['perCall'], .06)
+        stamp.return_value = ('changed',1,2)
+        self.assertEqual(quota.summary(path,[7])['periods'][7]['calls'], 0)
+        stamp.return_value = None
+        self.assertFalse(quota.summary(path,[7])['available'])
+
+    @patch.object(tr_mod, '_active_agy_cred_stamp', return_value=('stamp',1,2))
+    def test_quota_trial(self, stamp):
+        path = tr_mod.PRIVATE / 'sample.db'
+        store = bridge.Store(path)
+        self.addCleanup(store.close)
+        now = int(time.time())
+        key = quota.current()[2]
+        def reads(values):
+            return [(now-300+i*20,key,'Gemini',now+3600,r) for i,r in enumerate(values)]
+        values = [.75,.75,.749,.749,.7485,.7485,.746,.746,.745,.745,.745]
+        answers = ['پاسخ','English','English','پاسخ','پاسخ','English','پاسخ ZXQ1QXZ پاسخ']
+        with patch('quota.read_meter', side_effect=reads(values)), patch('quota.time.sleep'), \
+                patch.object(tr_mod._AgyWorker,'ask',side_effect=[(v,{}) for v in answers]) as ask:
+            results = quota.benchmark(path)
+            self.assertEqual(ask.call_count,7)
+            self.assertEqual(results['cache'],0)
+        stat = quota.summary(path,[7])['periods'][7]
+        self.assertAlmostEqual(stat['comparison']['net'], -.05)
+        self.assertEqual(stat['comparison']['count'],1)
+        self.assertEqual(stat['calls'],0)
+        with patch('quota.read_meter', side_effect=reads(values)), patch('quota.time.sleep'), \
+                patch.object(tr_mod._AgyWorker,'ask') as ask:
+            with self.assertRaisesRegex(ValueError,'overlap'):
+                quota.benchmark(path, lambda kind: store.record_usage("Antigravity", {}, 12, 4, lane="reply"))
+            ask.assert_not_called()
+        self.assertEqual(quota.summary(path,[7])['periods'][7]['comparison']['count'],1)
+        with patch('quota.read_meter',side_effect=reads([.75,.749,.749,.749,.749,.749,.749])), \
+                patch('quota.time.sleep'), patch.object(tr_mod._AgyWorker,'ask',return_value=('English',{})) as ask:
+            with self.assertRaisesRegex(ValueError,'unresolved'):
+                quota.benchmark(path)
+            self.assertEqual(ask.call_count,1)
+        self.assertEqual(quota.summary(path,[7])['periods'][7]['comparison']['count'],1)
+        with patch('quota.read_meter') as meter:
+            with self.assertRaisesRegex(ValueError,'profile'):
+                quota.benchmark(path, expected=['gemini-other','high'])
+            meter.assert_not_called()
 
     def test_mask(self):
         with patch("translate.api") as api:
@@ -209,7 +338,8 @@ class Chat(unittest.TestCase):
                 tr_mod.validate_endpoint_url(url)
         for raw in ('[]', '{"models": [], "custom": 1}', '{"models": true}', '{'):
             tr_mod.CONFIG_FILE.write_text(raw)
-            self.assertEqual(tr_mod.load_provider_config(), {"models": MODELS, "custom": []})
+            self.assertEqual(tr_mod.load_provider_config(), {"models": MODELS, "custom": [],
+                                                             "efforts": {"Codex": "low", "Antigravity": ""}})
         tr_mod.save_api_key("custom_Test", "old-example")
         cfg = [{"name": "Test", "model": "demo", "url": "https://example.test/v1"}]
         info = tr_mod.save_provider_config(custom_list=cfg)
@@ -783,12 +913,14 @@ class Chat(unittest.TestCase):
             page.set_content('<form data-chat-composer-form><div data-testid="composer-editor" contenteditable="true"></div></form>')
             page.evaluate("""() => {
               window.requests = []
+              window.trials = []
               window.chatStore = raw => {
                 const m = JSON.parse(raw)
                 if (m.type === 'usage') requests.push(m.id)
+                if (m.type === 'benchmark') trials.push(m)
               }
             }""")
-            page.evaluate('models=>(' + script + ')("t3code", models)', MODELS)
+            page.evaluate('models=>(' + script + ')("t3code", models, {appState:{provider:"Antigravity",on:true}})', MODELS)
             page.locator('#settings').click()
             page.locator('#mod-agy').fill('unsaved-model')
             page.locator('#usage-open').click()
@@ -796,7 +928,20 @@ class Chat(unittest.TestCase):
             sample = dict(ok=True, today='2026-12-23', days=[
                 dict(day=d, tokens=100, cached=40, output=20, calls=1)
                 for d in ['2026-12-23', '2026-12-21', '2026-12-01', '2026-10-01']])
+            sample['quota'] = dict(available=True, model='gemini-helium-low', periods={
+                '7':dict(calls=2,windows=1,idle=1,measured=1),
+                '30':dict(calls=6,windows=3,idle=2,measured=4,perCall=.01,low=.007,high=.013,total=.06,hours11=.51,
+                          comparison=dict(fa=.02,en=.015,previous=.03,updated=.02,cache=0,count=1,net=-.015))})
             page.evaluate('data=>chatStoreResult([requests.at(-1), data])', sample)
+            self.assertIn('Waiting', page.locator('#quota-hint').inner_text())
+            self.assertTrue(page.locator('#quota-compare').is_hidden())
+            page.locator('[data-days="30"]').click()
+            self.assertIn('0.06%', page.locator('#quota-metrics').inner_text())
+            self.assertIn('0.035%', page.locator('#quota-compare .optimized').inner_text())
+            self.assertIn('extra cost', page.locator('#quota-net').inner_text())
+            self.assertEqual(page.locator('#quota-compare i').count(),5)
+            self.assertTrue(page.locator('#usage').evaluate('e=>e.scrollWidth===e.clientWidth'))
+            page.locator('[data-days="7"]').click()
             self.assertEqual(page.locator('#usage-summary bdi').all_inner_texts(), ['200', '50%', '2'])
             self.assertEqual(page.locator('#usage-plot g line').count(), 0)
             page.locator('#usage-day').press('ArrowLeft')
@@ -805,6 +950,14 @@ class Chat(unittest.TestCase):
                 page.locator(f'[data-days="{days}"]').click()
                 self.assertEqual(page.locator('#usage-summary bdi').first.inner_text(), total)
             self.assertEqual(page.evaluate("requests.length"), 1)
+            page.locator('#trial-run').click()
+            self.assertEqual(page.evaluate('trials.length'),0)
+            page.locator('#trial-run').click()
+            self.assertEqual(page.evaluate('trials.map(m=>m.selection)'),[['gemini-helium-low','']])
+            self.assertTrue(page.locator('#trial-run').is_disabled())
+            page.evaluate('chatStoreResult([trials[0].id,{ok:false}])')
+            page.evaluate('data=>chatStoreResult([requests.at(-1),data])',sample)
+            self.assertIn('No result',page.locator('#trial-status').inner_text())
             for data, msg in [({**sample, 'days': []}, 'No translation'), ({'ok': False}, 'unavailable')]:
                 page.locator('#usage-refresh').click()
                 page.evaluate('data=>chatStoreResult([requests.at(-1), data])', data)
@@ -826,15 +979,24 @@ class Chat(unittest.TestCase):
                     page.set_content(f'<div {answer}><div class="chat-markdown"><p>Hello world</p></div></div><form {box}><div {editor} contenteditable="true"></div><button aria-label="Send" type="submit">Send</button></form>')
                     page.evaluate("""() => {
                       window.storeCalls = []
+                      const builtinModels = {Codex:'gpt-6-luna', Antigravity:'gemini-helium-low'}
+                      const efforts = {Codex:'low', Antigravity:''}
                       window.chatStore = raw => {
                         const msg = JSON.parse(raw)
                         storeCalls.push(msg)
-                        if (msg.type === 'saveConfig') {
-                          const models = {...msg.builtinModels}
+                        if (msg.type === 'cliOptions') {
+                          chatStoreResult([msg.id, {ok:true, catalog:{
+                            Codex:{'gpt-6-luna':['low','medium','high'], 'example':['low','high']},
+                            Antigravity:{'gemini-helium':['low','medium','high'], 'gemini-neon':['low','high'], 'claude-fixed':[]}
+                          }}])
+                        } else if (msg.type === 'saveConfig') {
+                          Object.assign(builtinModels, msg.builtinModels)
+                          Object.assign(efforts, msg.efforts)
+                          const models = {...builtinModels}
                           for (const c of msg.custom) models[c.name] = c.model
                           const providers = {
                             models,
-                            builtinModels: msg.builtinModels,
+                            builtinModels, efforts,
                             hasKeys: {OpenRouter: !!msg.keys.OpenRouter, NVIDIA: !!msg.keys.NVIDIA},
                             custom: msg.custom.map(c => ({...c, hasKey: !!msg.keys[c.name]})),
                           }
@@ -860,6 +1022,19 @@ class Chat(unittest.TestCase):
                     self.assertEqual(page.locator('#mod-or').get_attribute('aria-label'), 'OpenRouter Model')
                     self.assertIn('NVIDIA', page.locator('#key-nv').get_attribute('aria-label'))
                     save = page.locator('#dlg-save')
+                    self.assertEqual(page.locator('#effort-agy').input_value(), 'low')
+                    page.locator('#pick-agy').select_option('claude-fixed')
+                    self.assertTrue(page.locator('#effort-agy').is_disabled())
+                    page.locator('#pick-agy').select_option('gemini-neon')
+                    self.assertEqual(page.locator('#effort-agy option').all_inner_texts(), ['low','high'])
+                    page.locator('#effort-agy').select_option('high')
+                    page.locator('#pick-cdx').select_option('example')
+                    page.locator('#effort-cdx').select_option('')
+                    save.click()
+                    self.assertEqual(page.locator('#effort-cdx').input_value(), '')
+                    self.assertEqual(page.locator('#mod-agy').input_value(), 'gemini-neon-high')
+                    self.assertEqual(page.evaluate("storeCalls.find(m=>m.type==='saveConfig').efforts"),
+                                     {"Antigravity":"high","Codex":""})
                     bg = save.evaluate("el => getComputedStyle(el).backgroundColor")
                     save.hover()
                     page.wait_for_timeout(160)

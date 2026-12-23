@@ -53,6 +53,16 @@
       secKeys: 'API Providers (Encrypted locally)',
       keySaved: 'Saved ••••••••', keyPlaceholder: 'Enter API key', clearKey: 'Clear',
       modelLabel: 'Model', secCli: 'Local CLI Models',
+      effort: 'Effort', automatic: 'Model default', otherModel: 'Enter model ID', manualModel: 'Model list unavailable. Enter a model ID or reopen Settings to retry.',
+      weekly: 'Weekly quota · Antigravity', remaining: 'remaining', used: 'Est. translation cost', perCall: 'Per call', workday: '11 h at sampled pace',
+      confidence: 'Approx. 95% interval per call', windows: 'Active intervals', idle: 'Idle', measured: 'Calls sampled',
+      collecting: 'Waiting for a clear change across at least 3 active and 2 idle intervals. Other account activity can affect estimates.',
+      offMeter: 'Weekly meter unavailable. Check your Antigravity sign-in and CLI.', paused: 'Turn on Antigravity translation to collect samples.',
+      trial: 'Synthetic benchmark', runTrial: 'Run benchmark', confirmTrial: 'Use up to 7 calls', trialHint: 'Uses the saved Antigravity model for all steps. Keep the account idle for several minutes.',
+      running: 'Measuring weekly quota…', trialError: 'No result. Check the CLI and retry when the account is idle.',
+      directFa: 'Persian', directEn: 'English', previous: 'English + previous', updated: 'English + optimized', localHit: 'English + cached',
+      netSaved: 'Estimated net saving', netExtra: 'Estimated extra cost', vsFa: 'vs direct Persian', trials: 'Completed trials',
+      trialLimit: 'One trial can reflect startup and reporting delays. Repeat before drawing conclusions.',
       secCustom: 'Custom OpenAI-Compatible Providers',
       addCustom: 'Add provider', namePh: 'Name (e.g. DeepSeek)',
       urlPh: 'https://.../v1/chat/completions', modelPh: 'Model ID', keyOptPh: 'API key (optional for localhost)',
@@ -96,6 +106,16 @@
       secKeys: 'API 服务商（本地加密保存）',
       keySaved: '已保存 ••••••••', keyPlaceholder: '输入 API 密钥', clearKey: '清除',
       modelLabel: '模型', secCli: '本地 CLI 模型',
+      effort: '推理强度', automatic: '模型默认值', otherModel: '输入模型 ID', manualModel: '模型列表不可用。请输入模型 ID 或重新打开设置重试。',
+      weekly: '每周额度 · Antigravity', remaining: '剩余', used: '预计翻译用量', perCall: '每次调用', workday: '按采样速度估算 11 小时',
+      confidence: '每次调用约 95% 置信区间', windows: '活跃时段', idle: '空闲时段', measured: '采样调用',
+      collecting: '等待至少 3 个活跃时段和 2 个空闲时段的明确变化。其他账户活动会影响估算。',
+      offMeter: '无法读取每周额度。请检查 Antigravity 登录状态和 CLI。', paused: '开启 Antigravity 翻译以采集样本。',
+      trial: '模拟基准测试', runTrial: '运行测试', confirmTrial: '最多调用 7 次', trialHint: '全部步骤使用已保存的 Antigravity 模型。请让账户保持空闲几分钟。',
+      running: '正在测量每周额度…', trialError: '未获得结果。请检查 CLI 并在账户空闲时重试。',
+      directFa: '波斯语', directEn: '英语', previous: '英语 + 原版翻译', updated: '英语 + 优化翻译', localHit: '英语 + 本地缓存',
+      netSaved: '预计净节省', netExtra: '预计额外消耗', vsFa: '相比直接使用波斯语', trials: '完成测试次数',
+      trialLimit: '单次测试会受启动和上报延迟影响。请重复测试后再下结论。',
       secCustom: '自定义 OpenAI 兼容服务商',
       addCustom: '添加服务商', namePh: '名称（如 DeepSeek）',
       urlPh: 'https://.../v1/chat/completions', modelPh: '模型 ID', keyOptPh: 'API 密钥（本地服务可留空）',
@@ -139,6 +159,16 @@
       secKeys: 'سرویس‌های API (ذخیرهٔ رمزگذاری‌شده روی سیستم)',
       keySaved: 'ذخیره شده ••••••••', keyPlaceholder: 'کلید API را وارد کن', clearKey: 'حذف کلید',
       modelLabel: 'مدل', secCli: 'مدل‌های CLI محلی',
+      effort: 'سطح استدلال', automatic: 'پیش‌فرض مدل', otherModel: 'ورود شناسهٔ مدل', manualModel: 'فهرست مدل‌ها در دسترس نیست. شناسه را وارد کنید یا تنظیمات را دوباره باز کنید.',
+      weekly: 'سهمیهٔ هفتگی Antigravity', remaining: 'باقی‌مانده', used: 'برآورد مصرف ترجمه', perCall: 'هر درخواست', workday: '۱۱ ساعت با همین روند',
+      confidence: 'بازهٔ اطمینان تقریبی ۹۵٪ برای هر درخواست', windows: 'بازه‌های فعال', idle: 'بدون ترجمه', measured: 'درخواست‌های سنجیده‌شده',
+      collecting: 'برای برآورد، تغییر سهمیه باید در دست‌کم ۳ بازهٔ فعال و ۲ بازهٔ بدون ترجمه قابل تشخیص باشد. فعالیت‌های دیگر حساب روی نتیجه اثر می‌گذارند.',
+      offMeter: 'سهمیهٔ هفتگی در دسترس نیست. ورود به حساب و ابزار خط فرمان Antigravity را بررسی کنید.', paused: 'برای نمونه‌گیری، ترجمه با Antigravity را روشن کنید.',
+      trial: 'آزمون با متن نمونه', runTrial: 'اجرای آزمون', confirmTrial: 'مصرف حداکثر ۷ درخواست', trialHint: 'همهٔ مراحل از مدل ذخیره‌شدهٔ Antigravity استفاده می‌کنند. چند دقیقه از حساب استفاده نکنید.',
+      running: 'در حال سنجش سهمیهٔ هفتگی…', trialError: 'نتیجه‌ای ثبت نشد. ابزار خط فرمان را بررسی کنید و وقتی حساب آزاد است دوباره تلاش کنید.',
+      directFa: 'فارسی مستقیم', directEn: 'انگلیسی مستقیم', previous: 'انگلیسی با ترجمهٔ قبلی', updated: 'انگلیسی با ترجمهٔ بهینه', localHit: 'انگلیسی با کش محلی',
+      netSaved: 'برآورد صرفه‌جویی خالص', netExtra: 'برآورد مصرف اضافه', vsFa: 'نسبت به فارسی مستقیم', trials: 'آزمون‌های کامل',
+      trialLimit: 'هزینهٔ راه‌اندازی و تأخیر در ثبت مصرف روی نتیجه اثر می‌گذارند. یک آزمون برای نتیجه‌گیری کافی نیست.',
       secCustom: 'سرویس‌های سفارشی سازگار با OpenAI',
       addCustom: 'افزودن سرویس', namePh: 'نام (مثلاً DeepSeek)',
       urlPh: 'https://.../v1/chat/completions', modelPh: 'شناسهٔ مدل', keyOptPh: 'کلید API (برای localhost اختیاری)',
@@ -182,6 +212,16 @@
       secKeys: 'Proveedores API (cifrado local)',
       keySaved: 'Guardada ••••••••', keyPlaceholder: 'Introduce la clave API', clearKey: 'Borrar',
       modelLabel: 'Modelo', secCli: 'Modelos CLI locales',
+      effort: 'Esfuerzo', automatic: 'Predeterminado', otherModel: 'Escribir ID del modelo', manualModel: 'Lista no disponible. Escribe el ID o vuelve a abrir Ajustes.',
+      weekly: 'Cuota semanal · Antigravity', remaining: 'disponible', used: 'Traducción estimada', perCall: 'Por solicitud', workday: '11 h al ritmo observado',
+      confidence: 'Intervalo aprox. del 95 % por solicitud', windows: 'Intervalos activos', idle: 'Inactivos', measured: 'Solicitudes medidas',
+      collecting: 'Se necesita una variación clara en al menos 3 intervalos activos y 2 inactivos. Otra actividad de la cuenta puede afectar a la estimación.',
+      offMeter: 'Cuota semanal no disponible. Comprueba tu sesión y la CLI de Antigravity.', paused: 'Activa la traducción con Antigravity para tomar muestras.',
+      trial: 'Prueba con textos de ejemplo', runTrial: 'Iniciar prueba', confirmTrial: 'Usar hasta 7 solicitudes', trialHint: 'Se usa el modelo guardado de Antigravity en todos los pasos. Deja la cuenta libre unos minutos.',
+      running: 'Midiendo la cuota semanal…', trialError: 'Sin resultados. Revisa la CLI y vuelve a intentarlo con la cuenta libre.',
+      directFa: 'Persa', directEn: 'Inglés', previous: 'Inglés + anterior', updated: 'Inglés + optimizada', localHit: 'Inglés + caché',
+      netSaved: 'Ahorro neto estimado', netExtra: 'Coste extra estimado', vsFa: 'frente al persa directo', trials: 'Pruebas completas',
+      trialLimit: 'El arranque y los retrasos del medidor pueden afectar al resultado. Repite la prueba antes de sacar conclusiones.',
       secCustom: 'Proveedores compatibles con OpenAI',
       addCustom: 'Añadir proveedor', namePh: 'Nombre (ej. DeepSeek)',
       urlPh: 'https://.../v1/chat/completions', modelPh: 'ID del modelo', keyOptPh: 'Clave API (opcional en localhost)',
@@ -239,6 +279,7 @@
   let providerInfo = initial?.providers || {
     models: {...models},
     builtinModels: {...models},
+    efforts: {Codex: 'low', Antigravity: ''},
     hasKeys: {OpenRouter: false, NVIDIA: false},
     custom: [],
   }
@@ -367,7 +408,25 @@
     .field{display:flex;flex-direction:column;gap:4px;min-width:0}
     .field label{font-size:12px;color:${theme.muted}}
     .row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-    input[type=text],input[type=password]{width:100%;min-height:32px;padding:4px 10px;background:${theme.inputBg};color:${theme.fg};border:1px solid ${theme.ctrlBorder};border-radius:${theme.ctrlRadius};font:inherit;letter-spacing:0}
+    input[type=text],input[type=password],select{width:100%;min-height:32px;padding:4px 10px;background:${theme.inputBg};color:${theme.fg};border:1px solid ${theme.ctrlBorder};border-radius:${theme.ctrlRadius};font:inherit;letter-spacing:0}
+    select{padding-inline:8px;cursor:pointer}
+    @media(hover:hover){select:enabled:hover{border-color:${theme.fg}}}
+    select:enabled:active{background:${theme.ctrlHover}}
+    select:disabled{color:${theme.muted};cursor:default}
+    .cli-row{grid-template-columns:minmax(0,2fr) minmax(100px,1fr)}
+    #cli-status{color:${theme.muted};font-size:12px}
+    #dialog:lang(fa) :is(.cli-row label,#quota,#quota small,#cli-status){font-size:15px;line-height:1.6;letter-spacing:0}
+    @media(max-width:420px){.cli-row{grid-template-columns:minmax(0,1fr)}}
+    #quota{display:grid;gap:8px;border-block-start:1px solid ${theme.barBorder};padding-block:12px 4px;overflow-wrap:anywhere}
+    #quota bdi{font-variant-numeric:tabular-nums}
+    #quota h3{margin:0;font-size:14px;font-weight:600}
+    #quota-metrics,#quota-compare{display:grid;gap:8px}
+    #quota-compare>div{display:grid;gap:4px}
+    #quota-compare i{display:block;height:4px;border-radius:2px;background:${theme.muted}}
+    #quota-compare .optimized i{background:${theme.onBg}}
+    #quota-net{font-weight:550;color:${theme.onBg}}
+    #trial-actions{border-block-start:1px solid ${theme.barBorder};padding-top:12px;margin-top:4px}
+    #trial-status:empty{display:none}
     input::placeholder{color:${theme.muted};opacity:1}
     .seg{display:flex;flex-wrap:wrap;gap:4px}
     .seg button{min-height:28px;padding:2px 9px;font-size:12px}
@@ -411,6 +470,18 @@
           <div id="usage-breakdown"></div>
           <small id="usage-note"></small>
         </div>
+        <section id="quota" hidden aria-labelledby="quota-label">
+          <div class="row"><h3 id="quota-label"></h3><bdi id="quota-model" dir="ltr"></bdi></div>
+          <small id="quota-balance"></small>
+          <div id="quota-metrics"></div>
+          <small id="quota-samples"></small>
+          <small id="quota-hint"></small>
+          <div class="row" id="trial-actions"><h3 id="trial-title"></h3><button type="button" id="trial-run"></button></div>
+          <small id="trial-status" role="status"></small>
+          <div id="quota-compare"></div>
+          <div class="row" id="quota-net"></div>
+          <small id="trial-info"></small>
+        </section>
       </div>
       <div class="dlg-body" id="settings-body">
         <div class="group">
@@ -454,10 +525,14 @@
           </div>
           <div class="prov-card">
             <div class="prov-head"><span id="sec-cli"></span></div>
-            <div class="grid2">
-              <div class="field"><label for="mod-cdx">Codex</label><input id="mod-cdx" type="text" dir="ltr"></div>
-              <div class="field"><label for="mod-agy">Antigravity</label><input id="mod-agy" type="text" dir="ltr"></div>
-            </div>
+            ${[['cdx','Codex'],['agy','Antigravity']].map(([id, name]) => `<div class="grid2 cli-row">
+              <div class="field"><label id="lbl-${id}" for="mod-${id}">${name}</label>
+                <select id="pick-${id}" dir="ltr" hidden></select>
+                <input id="mod-${id}" type="text" dir="ltr" maxlength="120" spellcheck="false">
+              </div>
+              <div class="field"><label for="effort-${id}"></label><select id="effort-${id}" dir="ltr"></select></div>
+            </div>`).join('')}
+            <small id="cli-status" role="status"></small>
           </div>
         </div>
         <div class="group">
@@ -522,6 +597,9 @@
   const keyOr = $('#key-or'), modOr = $('#mod-or'), clrOr = $('#clr-or'), orBadge = $('#or-badge')
   const keyNv = $('#key-nv'), modNv = $('#mod-nv'), clrNv = $('#clr-nv'), nvBadge = $('#nv-badge')
   const modCdx = $('#mod-cdx'), modAgy = $('#mod-agy')
+  const cliFields = [['Codex', 'cdx', modCdx], ['Antigravity', 'agy', modAgy]]
+  let cliData, cliRequest = 0
+  const cliEdited = new Set()
   const customListEl = $('#custom-list'), cName = $('#c-name'), cUrl = $('#c-url'), cModel = $('#c-model'), cKey = $('#c-key'), cAdd = $('#c-add')
   const dlgSave = $('#dlg-save'), dlgTest = $('#dlg-test'), dlgClose = $('#dlg-close'), dlgMsg = $('#dlg-msg')
 
@@ -638,7 +716,7 @@
     value: name,
     label: name,
     meta: model.split('/').at(-1).slice(0, 14),
-    title: name === 'Codex' ? model + ' · low' : model,
+    title: name === 'Codex' && providerInfo.efforts?.Codex ? model + ' · ' + providerInfo.efforts.Codex : model,
   }))
   const modeItems = () => [
     {value: 'smart', label: tr('smart'), title: tr('smartTip')},
@@ -920,6 +998,53 @@
     for (const r of rows.values()) updateButton(r)
   }
 
+  function populateCli() {
+    const models = providerInfo.builtinModels || providerMap
+    for (const [name, id, input] of cliFields) {
+      if (cliEdited.has(name)) continue
+      const agy = name === 'Antigravity'
+      const picker = $('#pick-' + id), effort = $('#effort-' + id), label = $('#lbl-' + id)
+      const catalog = cliData?.catalog?.[name] || {}
+      const saved = models[name] || (agy ? 'gemini-helium-low' : 'gpt-6-luna')
+      const variant = agy && saved.match(/^((?:gemini|claude)-.+)-(none|low|medium|high|xhigh|max)$/)
+      const base = variant ? variant[1] : saved
+      const levels = cliData?.efforts?.[name] || []
+      input.value = saved
+      picker.replaceChildren(...Object.keys(catalog).map(m => new Option(m, m)), new Option(tr('otherModel'), ''))
+      picker.hidden = !Object.keys(catalog).length
+      picker.value = Object.hasOwn(catalog, base) ? base : ''
+      label.htmlFor = picker.hidden ? input.id : picker.id
+      input.setAttribute('aria-label', name + ' ' + tr('modelLabel'))
+      effort.previousElementSibling.textContent = tr('effort')
+      effort.setAttribute('aria-label', name + ' ' + tr('effort'))
+      const update = selected => {
+        input.hidden = !!picker.value
+        const supported = catalog[picker.value] || levels
+        const required = agy && picker.value && supported.length
+        const choices = required ? [...supported] : ['', ...supported]
+        if (picker.hidden && selected && !choices.includes(selected)) choices.push(selected)
+        effort.replaceChildren(...choices.map(e => new Option(e || tr('automatic'), e)))
+        effort.value = choices.includes(selected) ? selected : choices[0]
+        effort.disabled = choices.length === 1
+        if (picker.value) input.value = picker.value + (required ? '-' + effort.value : '')
+      }
+      update(agy ? providerInfo.efforts?.Antigravity || variant?.[2] || '' : providerInfo.efforts?.Codex ?? 'low')
+      picker.onchange = () => {
+        cliEdited.add(name)
+        update(effort.value)
+        if (!picker.value) input.select()
+      }
+      effort.onchange = () => { cliEdited.add(name); update(effort.value) }
+      input.oninput = () => {
+        cliEdited.add(name)
+        if (agy) effort.value = input.value.match(/-(none|low|medium|high|xhigh|max)$/)?.[1] || ''
+      }
+    }
+    const status = $('#cli-status')
+    status.textContent = !cliData ? tr('loading') : cliFields.some(([n]) => !Object.keys(cliData.catalog?.[n] || {}).length) ? tr('manualModel') : ''
+    status.hidden = !status.textContent
+  }
+
   function syncSettingsFields() {
     const bm = providerInfo.builtinModels || providerMap
     const hk = providerInfo.hasKeys || {}
@@ -935,8 +1060,7 @@
     nvBadge.textContent = hk.NVIDIA ? '✓' : ''
     clrNv.hidden = !hk.NVIDIA
     modNv.value = bm.NVIDIA || 'qwen/qwen4-35b-a3b'
-    modCdx.value = bm.Codex || 'gpt-6-luna'
-    modAgy.value = bm.Antigravity || 'gemini-helium-low'
+    populateCli()
     draftCustom = (providerInfo.custom || []).map(c => ({...c}))
     renderCustomList()
   }
@@ -944,6 +1068,70 @@
   const usagePanel = $('#usage'), usageButton = $('#usage-open'), refresh = $('#usage-refresh')
   const scrub = $('#usage-day'), plot = $('#usage-plot'), usageStatus = $('#usage-status')
   let historyData, period = 7, usageRequest = 0
+  let trialPending = false, trialArmed = false, trialError = false
+
+  function drawQuota(locale, number) {
+    const q = historyData?.quota, stats = q?.periods?.[period]
+    $('#quota').hidden = !q || provider.value !== 'Antigravity'
+    if ($('#quota').hidden) return
+    const percent = new Intl.NumberFormat(locale, {style:'percent', maximumSignificantDigits:3}).format
+    const pct = points => percent(points / 100)
+    const metric = (label, amount) => '<div class="row"><span>' + tr(label) + '</span><bdi dir="ltr">' + pct(amount) + '</bdi></div>'
+    $('#quota-label').textContent = tr('weekly')
+    $('#quota-model').textContent = q.model + (q.effort && !q.model.endsWith('-' + q.effort) ? ' · ' + q.effort : '')
+    const at = q.meter && new Intl.DateTimeFormat(locale, {dateStyle:'short',timeStyle:'short'}).format(q.meter.at * 1000)
+    const isolated = text => {
+      const bdi = document.createElement('bdi')
+      bdi.dir = 'ltr'
+      bdi.textContent = text
+      return bdi
+    }
+    if (q.meter) $('#quota-balance').replaceChildren(isolated(q.meter.group), ' · ', isolated(percent(q.meter.remaining)), ' ', tr('remaining'), ' · ', at)
+    $('#quota-balance').hidden = !q.meter
+    const ready = stats?.perCall > 0
+    $('#quota-metrics').innerHTML = ready ? metric('used', stats.total) + metric('perCall', stats.perCall) + metric('workday', stats.hours11) : ''
+    $('#quota-samples').textContent = stats ? [tr('windows') + ' ' + number(stats.windows), tr('idle') + ' ' + number(stats.idle),
+      tr('measured') + ' ' + number(stats.measured) + '/' + number(stats.calls)].join(' · ') : ''
+    if (ready) $('#quota-hint').replaceChildren(tr('confidence') + '  ', isolated(pct(stats.low) + ' – ' + pct(stats.high)))
+    else $('#quota-hint').textContent = !q.available || q.error ? tr('offMeter') : on ? tr('collecting') : tr('paused')
+    const compare = stats?.comparison, busy = trialPending || q.running
+    $('#trial-title').textContent = tr('trial')
+    $('#trial-run').disabled = !!busy || !q.available
+    $('#trial-run').textContent = tr(trialArmed ? 'confirmTrial' : 'runTrial')
+    $('#trial-status').textContent = busy ? tr('running') : trialError ? tr('trialError') : ''
+    $('#trial-info').textContent = (compare ? tr('trials') + ' ' + number(compare.count) + ' · ' : '') +
+      (compare?.count === 1 && !trialArmed ? tr('trialLimit') : tr('trialHint'))
+    $('#quota-net').hidden = $('#quota-compare').hidden = !compare
+    if (!compare) return
+    const entries = [['directFa',compare.fa],['directEn',compare.en],['previous',compare.en + compare.previous],
+      ['updated',compare.en + compare.updated],['localHit',compare.en + compare.cache]]
+    const peak = Math.max(...entries.map(([,v]) => v))
+    $('#quota-compare').innerHTML = entries.map(([label, amount]) =>
+      '<div class="' + (label === 'updated' ? 'optimized' : '') + '">' + metric(label, amount) +
+      '<i aria-hidden="true" style="width:' + (amount * 100 / peak) + '%"></i></div>').join('')
+    $('#quota-net').replaceChildren(tr(compare.net < 0 ? 'netExtra' : 'netSaved'), isolated(pct(Math.abs(compare.net))), tr('vsFa'))
+  }
+
+  $('#trial-run').onclick = async () => {
+    if (trialPending || !historyData?.quota) return
+    trialError = false
+    if (!trialArmed) {
+      trialArmed = true
+      $('#trial-run').textContent = tr('confirmTrial')
+      $('#trial-info').textContent = tr('trialHint')
+      $('#trial-run').focus()
+      return
+    }
+    trialArmed = false
+    trialPending = true
+    const {model, effort} = historyData.quota
+    $('#trial-run').disabled = true
+    $('#trial-status').textContent = tr('running')
+    const result = await callStore({type: 'benchmark', selection: [model, effort || '']}, 1200000)
+    trialPending = false
+    trialError = !result.ok
+    if (!backdrop.hidden && !usagePanel.hidden) await loadUsage()
+  }
 
   function usageView(open) {
     usagePanel.hidden = !open
@@ -952,12 +1140,14 @@
     $('#usage-open span').textContent = tr(open ? 'settings' : 'usage')
     $('#usage-open svg').style.display = open ? 'none' : ''
     usageButton.setAttribute('aria-expanded', String(open))
+    trialArmed = false
     usageRequest++
     if (open) loadUsage()
   }
 
   async function loadUsage() {
     const request = ++usageRequest
+    trialArmed = false
     historyData = null
     refresh.disabled = true
     refresh.title = tr('refresh')
@@ -977,6 +1167,7 @@
   function drawUsage() {
     const locale = uiLang === 'fa' ? 'fa-IR' : uiLang
     const number = new Intl.NumberFormat(locale).format
+    drawQuota(locale, number)
     for (const button of $('#usage-period').children) {
       button.textContent = number(+button.dataset.days) + ' ' + tr('days')
       button.setAttribute('aria-pressed', String(+button.dataset.days === period))
@@ -1076,7 +1267,22 @@
     }
     clearedKeys.clear()
     cName.value = cUrl.value = cModel.value = cKey.value = ''
+    cliEdited.clear()
     syncSettingsFields()
+    const request = ++cliRequest
+    callStore({type: 'cliOptions'}, 25000).then(data => {
+      if (request !== cliRequest || backdrop.hidden) return
+      cliData = data
+      if (data.providers && !dlgSave.disabled) {
+        providerInfo.builtinModels ||= {...providerMap}
+        for (const [name] of cliFields) {
+          providerInfo.builtinModels[name] = providerMap[name] = data.providers.builtinModels[name]
+        }
+        providerInfo.efforts = data.providers.efforts
+        provider.rebuild()
+      }
+      populateCli()
+    })
     dlgMsg.className = 'dlg-msg'
     dlgMsg.textContent = cacheTotal ? `${tr('cacheInfo')}: ${cacheTotal}` : ''
     backdrop.hidden = false
@@ -1110,7 +1316,7 @@
         e.preventDefault(); e.stopImmediatePropagation(); closeSettings(); return
       }
       if (ev === 'keydown' && e.key === 'Tab') {
-        const focusables = [...dialog.querySelectorAll('button:not([hidden]):not(:disabled),input:not([hidden]):not(:disabled)')]
+        const focusables = [...dialog.querySelectorAll(':is(button,input,select):not([hidden]):not(:disabled)')]
           .filter(el => el.getClientRects().length)
         if (focusables.length) {
           const idx = focusables.indexOf(modalUi.activeElement)
@@ -1162,13 +1368,22 @@
     const builtinModels = {
       OpenRouter: modOr.value.trim() || 'openrouter/free',
       NVIDIA: modNv.value.trim() || 'qwen/qwen4-35b-a3b',
-      Codex: modCdx.value.trim() || 'gpt-6-luna',
-      Antigravity: modAgy.value.trim() || 'gemini-helium-low',
+      Codex: modCdx.value.trim(),
+      Antigravity: modAgy.value.trim(),
     }
     const customPayload = draftCustom.map(({name, url, model}) => ({name, url, model}))
+    const efforts = {Codex: $('#effort-cdx').value, Antigravity: $('#effort-agy').value}
+    for (const [name] of cliFields) {
+      if (!cliEdited.has(name)) { delete builtinModels[name]; delete efforts[name] }
+      else if (!builtinModels[name]) {
+        dlgMsg.className = 'dlg-msg err'
+        dlgMsg.textContent = tr('errModel')
+        return
+      }
+    }
     dlgSave.disabled = true
     let res
-    try { res = await callStore({type: 'saveConfig', builtinModels, custom: customPayload, keys: keysPayload}) }
+    try { res = await callStore({type: 'saveConfig', builtinModels, efforts, custom: customPayload, keys: keysPayload}) }
     finally { dlgSave.disabled = false }
     if (!res.ok || !res.providers) {
       dlgMsg.className = 'dlg-msg err'
@@ -1176,6 +1391,7 @@
       return
     }
     providerInfo = res.providers
+    cliEdited.clear()
     providerMap = {...res.providers.models}
     const removedActive = !Object.hasOwn(providerMap, provider.value)
     if (removedActive) on = false

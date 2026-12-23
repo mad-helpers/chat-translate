@@ -30,6 +30,12 @@ URLS = {
 }
 BUILTIN_API = set(URLS)
 BUILTIN_CLI = {"Codex", "Antigravity"}
+EFFORTS = {
+    "Antigravity": ("none", "low", "medium", "high", "xhigh", "max"),
+    "Codex": ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"),
+}
+AG_VARIANT = re.compile(r"^((?:gemini|claude)-.+)-(none|low|medium|high|xhigh|max)$")
+CLI_MODEL = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9.:_/-]{0,119}")
 RESERVED_NAMES = {name.lower() for name in MODELS} | {"__proto__"}
 
 # Language scripts & natural conversational voices for open-source multilingual translation.
@@ -205,7 +211,8 @@ def load_provider_config() -> dict:
     models = dict(MODELS)
     overrides = raw.get("models")
     for k, v in (overrides.items() if isinstance(overrides, dict) else ()):
-        if k in MODELS and isinstance(v, str) and v.strip() and not SECRET.search(v):
+        if (k in MODELS and isinstance(v, str) and v.strip() and not SECRET.search(v)
+                and (k not in BUILTIN_CLI or CLI_MODEL.fullmatch(v.strip()))):
             models[k] = v.strip()
     custom = []
     entries = raw.get("custom")
@@ -224,13 +231,24 @@ def load_provider_config() -> dict:
             continue
         seen.add(name.lower())
         custom.append({"name": name, "url": url, "model": model})
-    return {"models": models, "custom": custom}
+    efforts = raw.get("efforts", {})
+    return {"models": models, "custom": custom, "efforts": {
+        p: efforts[p] if isinstance(efforts, dict) and efforts.get(p) in (*EFFORTS[p], "") else default
+        for p, default in (("Antigravity", ""), ("Codex", "low"))
+    }}
 
 
-def save_provider_config(models_override: dict | None = None, custom_list: list | None = None, keys: dict | None = None):
+def save_provider_config(models_override: dict | None = None, custom_list: list | None = None,
+                         keys: dict | None = None, efforts: dict | None = None):
     """Persist non-secret provider config to providers.json and encrypt any supplied API keys via DPAPI."""
     with _cfg_lock:
         cfg = load_provider_config()
+        if efforts is not None:
+            if not isinstance(efforts, dict) or any(
+                p not in EFFORTS or e not in (*EFFORTS[p], "") for p, e in efforts.items()
+            ):
+                raise ValueError("model")
+            cfg["efforts"].update(efforts)
         if isinstance(keys, dict) and any(
             val is not None and not re.fullmatch(r"[!-~]*", str(val).strip()) for val in keys.values()
         ):
@@ -240,7 +258,24 @@ def save_provider_config(models_override: dict | None = None, custom_list: list 
                 if k in MODELS and isinstance(v, str) and v.strip():
                     if SECRET.search(v):
                         raise ValueError("sensitive")
+                    if k in BUILTIN_CLI and not CLI_MODEL.fullmatch(v.strip()):
+                        raise ValueError("model")
                     cfg["models"][k] = v.strip()
+        for provider in BUILTIN_CLI:
+            if provider not in (efforts or {}) and not (isinstance(models_override, dict) and provider in models_override):
+                continue
+            model, effort = cfg["models"][provider], cfg["efforts"][provider]
+            variant = AG_VARIANT.fullmatch(model) if provider == "Antigravity" else None
+            base = variant[1] if variant else model
+            levels = _catalog.get(provider, {}).get(base)
+            selected = effort or (variant[2] if variant else "")
+            if selected and levels is not None and selected not in levels:
+                raise ValueError("model")
+            if provider == "Antigravity" and (variant or levels):
+                if not effort and not variant:
+                    raise ValueError("model")
+                if effort:
+                    cfg["models"][provider] = base + "-" + effort
         if isinstance(custom_list, list):
             old_by_lower = {c["name"].lower(): c for c in cfg["custom"]}
             cleaned = []
@@ -295,7 +330,8 @@ def public_provider_info() -> dict:
         {"name": c["name"], "url": c["url"], "model": c["model"], "hasKey": has_api_key("custom_" + c["name"])}
         for c in cfg["custom"]
     ]
-    return {"models": models, "builtinModels": cfg["models"], "hasKeys": key_status, "custom": custom_info}
+    return {"models": models, "builtinModels": cfg["models"], "efforts": cfg["efforts"],
+            "hasKeys": key_status, "custom": custom_info}
 
 
 def resolve_provider(provider: str) -> tuple[str, str, str | None, str]:
@@ -364,6 +400,57 @@ def _clean_agy_env():
     }
 
 
+def agy_executable():
+    exe = Path(os.environ["LOCALAPPDATA"]) / "agy/bin/agy.exe"
+    return str(exe) if exe.is_file() else shutil.which("agy.exe") or "agy.exe"
+
+
+_catalog = {}
+_catalog_time = 0
+_catalog_lock = threading.Lock()
+
+
+def cli_options():
+    """Return only model IDs and the effort levels advertised by each installed CLI."""
+    global _catalog, _catalog_time
+    with _catalog_lock:
+        if not _catalog or time.monotonic() - _catalog_time > 300:
+            _catalog = _read_models()
+            _catalog_time = time.monotonic()
+        return _catalog
+
+
+def _read_models():
+    catalog = {"Codex": {}, "Antigravity": {}}
+    try:
+        path = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "models_cache.json"
+        for m in json.loads(path.read_bytes())["models"]:
+            name = m["slug"]
+            if m.get("visibility") != "hide" and re.fullmatch(r"[\w.-]+", name):
+                catalog["Codex"][name] = [v["effort"] for v in m.get("supported_reasoning_levels", [])
+                                          if v.get("effort") in EFFORTS["Codex"]]
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        pass
+    try:
+        result = subprocess.run([agy_executable(), "models"], cwd=PRIVATE, env=_clean_agy_env(),
+                                capture_output=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+        if result.returncode == 0:
+            for line in result.stdout.decode("utf8", "replace").splitlines():
+                name = line.split()[0] if line.strip() else ""
+                if not re.fullmatch(r"(?:gemini|claude|gpt)-[\w.-]+", name):
+                    continue
+                match = AG_VARIANT.fullmatch(name)
+                if match:
+                    catalog["Antigravity"].setdefault(match[1], []).append(match[2])
+                else:
+                    catalog["Antigravity"].setdefault(name, [])
+            for name, levels in catalog["Antigravity"].items():
+                catalog["Antigravity"][name] = [e for e in EFFORTS["Antigravity"] if e in levels]
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return catalog
+
+
 def _active_agy_cred_stamp():
     """Return LastWritten metadata timestamp of the active Antigravity Windows credential (never reads secret blob)."""
     class CREDENTIAL(ctypes.Structure):
@@ -406,6 +493,7 @@ class _AgyWorker:
         self._lock = threading.Lock()
         self._proc = None
         self._model = None
+        self._effort = ""
         self._lang = None
         self._turns = 0
         self._last_used = 0.0
@@ -437,8 +525,10 @@ class _AgyWorker:
         with self._lock:
             self._stop_locked()
 
-    def _ensure_locked(self, model: str | None = None, lang: str | None = None):
-        model = model or load_provider_config()["models"]["Antigravity"]
+    def _ensure_locked(self, model: str | None = None, lang: str | None = None, effort: str = ""):
+        if not model:
+            cfg = load_provider_config()
+            model, effort = cfg["models"]["Antigravity"], cfg["efforts"]["Antigravity"]
         stamp = _active_agy_cred_stamp()
         now = time.monotonic()
         # Extend only short, cache-heavy bursts without mixing prompts and replies.
@@ -448,6 +538,7 @@ class _AgyWorker:
             self._proc is None
             or self._proc.poll() is not None
             or self._model != model
+            or self._effort != effort
             or (lang is not None and self._lang is not None and self._lang != lang)
             or self._turns >= self.MAX_TURNS
             or (self._turns >= 8 and not warm)
@@ -459,13 +550,11 @@ class _AgyWorker:
                 self._lang = lang
             return
         self._stop_locked()
-        root = Path(os.environ["LOCALAPPDATA"])
-        exe = root / "agy/bin/agy.exe"
-        agy = str(exe) if exe.is_file() else shutil.which("agy.exe") or "agy.exe"
         deny = [k + "(*)" for k in "command read_file write_file read_url execute_url mcp".split()]
         args = [
-            agy, "--no-server", "--disable-slash-commands",
+            agy_executable(), "--no-server", "--disable-slash-commands",
             "--model", model,
+            *(["--effort", effort] if effort else []),
             "--settings", json.dumps({"permissions": {"deny": deny}}),
             "--print-timeout", "40s",
             "--input-format", "stream-json", "--output-format", "stream-json",
@@ -479,6 +568,7 @@ class _AgyWorker:
         )
         self._proc = proc
         self._model = model
+        self._effort = effort
         self._lang = lang
         self._cred_stamp = stamp
         self._turns = 0
@@ -500,9 +590,9 @@ class _AgyWorker:
 
         threading.Thread(target=watch_stderr, args=(proc,), daemon=True).start()
 
-    def ask(self, prompt: str, model: str | None = None, lang: str | None = None, timeout: float = 42.0):
+    def ask(self, prompt: str, model: str | None = None, lang: str | None = None, timeout: float = 42.0, effort: str = ""):
         with self._lock:
-            self._ensure_locked(model, lang=lang)
+            self._ensure_locked(model, lang=lang, effort=effort)
             proc = self._proc
             payload = json.dumps({"event": "user", "message": {"content": [{"type": "text", "text": prompt}]}}) + "\n"
             try:
@@ -562,6 +652,7 @@ class _AgyWorker:
                 "cached_tokens": max(0, cum_cache - prev_cache),
                 "output_tokens": max(0, cum_out - prev_out),
                 "model": self._model or MODELS["Antigravity"],
+                "effort": self._effort,
             }
             self._last_input = (usage["input_tokens"], usage["cached_tokens"])
             return str(res.get("response") or ""), usage
@@ -677,15 +768,18 @@ def api(provider, prompt):
 
 
 def cli(provider, prompt, lane="fa"):
-    _, model, _, _ = resolve_provider(provider)
+    if provider not in BUILTIN_CLI:
+        raise ValueError("model")
+    cfg = load_provider_config()
+    model, effort = cfg["models"][provider], cfg["efforts"][provider]
     if provider == "Antigravity":
-        return _agy_workers.get("en" if lane == "en" else "fa").ask(prompt, model=model, lang=lane)
+        return _agy_workers["en" if lane == "en" else "fa"].ask(prompt, model=model, lang=lane, effort=effort)
 
     args = ["codex.exe", "exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules",
             "--skip-git-repo-check", "--no-subagents", "--sandbox", "read-only",
             "--disable", "apps", "--disable", "plugins", "--disable", "shell_tool",
             "--disable", "shell_snapshot", "-c", 'web_search="disabled"',
-            "-c", "project_doc_max_bytes=0", "-c", 'model_reasoning_effort="low"',
+            "-c", "project_doc_max_bytes=0", *(["-c", f'model_reasoning_effort="{effort}"'] if effort else []),
             "-m", model, "-"]
     root = Path(os.environ["LOCALAPPDATA"])
     exe = root / "Programs/OpenAI/Codex/bin/codex.exe"
@@ -703,7 +797,7 @@ def cli(provider, prompt, lane="fa"):
             raise ValueError("CLI")
         output = proc.stdout.decode("utf8", "replace")
         messages = []
-        usage = {"input_tokens": 0, "cached_tokens": 0, "output_tokens": 0, "model": model}
+        usage = {"input_tokens": 0, "cached_tokens": 0, "output_tokens": 0, "model": model, "effort": effort}
         for line in output.splitlines():
             line = line.strip()
             if not line.startswith("{"):

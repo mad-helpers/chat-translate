@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 import psutil
 import requests
 from websockets.asyncio.client import connect
+import quota
 
 try:
     from markdown_it import MarkdownIt
@@ -26,6 +27,8 @@ except ImportError:
     _MD = None
 
 from translate import (
+    cli_options,
+    EFFORTS,
     FA,
     MODELS,
     PRIVATE,
@@ -104,7 +107,12 @@ def usage_history(path: Path) -> dict:
         counts["tokens"] += row["total_input"] + row["output_tokens"]
         counts["cached"] += row["cached_tokens"]
         counts["output"] += row["output_tokens"]
-    return {"ok": True, "today": time.strftime("%Y-%m-%d"), "days": list(days.values())}
+    report = {"ok": True, "today": time.strftime("%Y-%m-%d"), "days": list(days.values())}
+    try:
+        report["quota"] = quota.summary(path, (7, 30, 90))
+    except (OSError, sqlite3.Error, ValueError):
+        pass
+    return report
 
 
 class Store:
@@ -148,6 +156,7 @@ class Store:
                 PRIMARY KEY (day, provider, lane)
             );
         """)
+        quota.schema(self._db)
         self._db.commit()
 
     def get(self, direction: str, source: str):
@@ -223,6 +232,10 @@ class Store:
                         cached_tokens = cached_tokens + excluded.cached_tokens,
                         output_tokens = output_tokens + excluded.output_tokens
                 """, (time.strftime("%Y-%m-%d"), provider, lane, int(rejected), *tokens))
+                if provider == "Antigravity":
+                    profile = quota.profile(usage.get("model", MODELS[provider]), usage.get("effort", ""))
+                    self._db.execute("INSERT INTO quota_calls(at,profile,chars,lane) VALUES(?,?,?,?)",
+                                     (now, profile, chars_in, lane))
             self._db.commit()
 
     def save_state(self, app: str, payload: dict):
@@ -257,6 +270,11 @@ class Store:
             for d, pairs in by_dir.items():
                 if pairs:
                     self.put_pairs(d, pairs, "migrated", ignore_existing=True)
+
+    def exclude_interval(self):
+        # A failed request or connectivity check may consume quota without returning usage.
+        with self._lock, self._db:
+            self._db.execute("INSERT INTO quota_calls(at,profile) VALUES(?, '')", (int(time.time()),))
 
     def snapshot(self, app: str, limit: int = PRELOAD_ROWS) -> dict:
         with self._lock:
@@ -572,7 +590,12 @@ def _translate_measured(provider, lang, body, retries=2):
     def record_rejection(usage, chars_in, chars_out):
         store.record_usage(provider, usage, chars_in, chars_out, lane=lane, rejected=True)
 
-    translated, usage = translate_meta(provider, lang, body, retries=retries, on_rejected=record_rejection)
+    try:
+        translated, usage = translate_meta(provider, lang, body, retries=retries, on_rejected=record_rejection)
+    except Exception:
+        if provider == "Antigravity":
+            store.exclude_interval()
+        raise
     if not usage.get("skipped"):
         store.record_usage(provider, usage, usage.get("chars_in", len(body)),
                            usage.get("chars_out", len(translated)), lane=lane)
@@ -775,7 +798,7 @@ async def serve(url, app):
         result = await call("Runtime.evaluate", expression=code, contextId=ctx)
         if "exceptionDetails" in result:
             raise RuntimeError("UI")
-        active[url] = app
+        active[url] = app, app_st
 
         async def respond(data):
             task_id = None
@@ -846,6 +869,15 @@ async def serve(url, app):
                 elif kind == "usage" and type(req_id) is int:
                     summary = await asyncio.to_thread(usage_history, PRIVATE / "cache.db")
                     await send("Runtime.evaluate", expression="globalThis.chatStoreResult?.(" + json.dumps([req_id, summary]) + ")", contextId=ctx)
+                elif kind == "cliOptions" and type(req_id) is int:
+                    catalog = await asyncio.to_thread(cli_options)
+                    result = {"ok": True, "catalog": catalog, "efforts": EFFORTS, "providers": public_provider_info()}
+                    await send("Runtime.evaluate", expression="globalThis.chatStoreResult?.(" + json.dumps([req_id, result]) + ")", contextId=ctx)
+                elif kind == "benchmark" and type(req_id) is int:
+                    if app_st.get("provider") != "Antigravity" or not isinstance(msg.get("selection"), list):
+                        raise ValueError("model")
+                    await asyncio.to_thread(quota.benchmark, PRIVATE / "cache.db", expected=msg["selection"])
+                    await send("Runtime.evaluate", expression=f"globalThis.chatStoreResult?.([{req_id},{{ok:true}}])", contextId=ctx)
                 elif kind == "lookup":
                     direction = sanitize_lang(msg.get("dir", "fa"))
                     sources = msg.get("sources") or []
@@ -859,13 +891,18 @@ async def serve(url, app):
                         msg.get("builtinModels"),
                         msg.get("custom"),
                         msg.get("keys"),
+                        msg.get("efforts"),
                     )
                     if type(req_id) is int:
                         await send("Runtime.evaluate", expression="globalThis.chatStoreResult?.(" + json.dumps([req_id, {"ok": True, "providers": info}], ensure_ascii=False) + ")", contextId=ctx)
                 elif kind == "testProvider":
                     prov = str(msg.get("provider") or "")
                     tlang = str(msg.get("targetLang") or "fa")
-                    res = await asyncio.to_thread(test_provider, prov, tlang)
+                    try:
+                        res = await asyncio.to_thread(test_provider, prov, tlang)
+                    finally:
+                        if prov == "Antigravity":
+                            await asyncio.to_thread(st.exclude_interval)
                     if type(req_id) is int:
                         await send("Runtime.evaluate", expression="globalThis.chatStoreResult?.(" + json.dumps([req_id, res], ensure_ascii=False) + ")", contextId=ctx)
             except requests.HTTPError as error:
@@ -1007,6 +1044,11 @@ async def serve(url, app):
 
 async def main():
     tasks = {}
+
+    def enabled():
+        return any(st.get("on") and st.get("provider") == "Antigravity" for _, st in active.values())
+
+    sampler = asyncio.create_task(quota.monitor(PRIVATE / "cache.db", enabled))
     status = PRIVATE / "status.json"
     previous = None
     status.write_text(json.dumps({"pid": os.getpid(), "connected": []}))
@@ -1027,7 +1069,7 @@ async def main():
             for url, app in endpoints.items():
                 if url not in tasks:
                     tasks[url] = asyncio.create_task(serve(url, app))
-            current = sorted(active.values())
+            current = sorted(app for app, st in active.values())
             if current != previous:
                 status.write_text(json.dumps({"pid": os.getpid(), "connected": current}))
                 previous = current

@@ -100,7 +100,9 @@ The toolbar initially selects Codex in T3 Code and Antigravity in Antigravity. S
 
 **Local Ollama.** Install Ollama, download a model with `ollama pull qwen2.5:7b` and make sure the server is running. Use the exact name from `ollama list` in the custom entry. If you choose a different port, update the URL too.
 
-**Local CLI providers.** Install and sign in to `codex.exe` or `agy.exe`. Make the executable available to the bridge on PATH or in its supported per-user installation directory. Enter a model your CLI supports under **Local CLI Models**. A CLI launched locally can still contact a cloud service. The Antigravity worker reuses a session across requests until it expires or restarts.
+**Local CLI providers.** Sign in to `codex.exe` or `agy.exe` and make the executable available on PATH or in its supported per-user directory. In **Settings → Local CLI Models**, choose a model and effort for each provider, then save. These settings apply to new translations in both apps. The main assistant keeps its own settings. The translation cache stays shared.
+
+The model lists come from the Codex model cache and `agy models`. The latter can contact Antigravity when Settings opens. You can also enter a model ID manually. If discovery fails, verify that your CLI supports the chosen effort. Codex starts at low effort. Antigravity starts with Gemini Helium Low. Changing model or effort starts a fresh Antigravity worker on the next request.
 
 **Check the connection.** After saving, select the provider on the toolbar, reopen Settings and choose **Test active provider**. This sends the sample “Connection works.” to the saved provider and can consume quota even with translation off. Look for a translated sample and the elapsed time.
 
@@ -121,6 +123,18 @@ Smart and Auto group pending replies within a conversation and skip duplicate bl
 
 Failed background work gets one delayed retry before it waits for an explicit request or a return to the conversation. Manual mode avoids automatic reply translation. Prompt and reply workers stay separate. Antigravity normally rotates after eight turns and can reuse a recent, cache-heavy session for up to twelve.
 
+### Weekly quota calibration
+
+Select **Antigravity** on the toolbar and open **Settings → Usage**. The quota section applies only to the saved Antigravity translation model, effort and local sign-in. Its balance is the last successful weekly reading, with a timestamp. Changing sign-in metadata may restart calibration. Codex, API limits and separate Antigravity pools are never combined.
+
+While Antigravity translation is on, the bridge checks `agy usage --json` in the background. It waits after translations, skips resets and mixed profiles, and stops polling after two idle intervals until new activity. Sampling sends no prompts. The local database retains roughly 90 days of call times, character counts, directions, a profile fingerprint, meter changes and trial results. The calibration tables contain no chat text.
+
+After at least three active and two idle intervals with a detectable signal, the panel estimates the share of one weekly allowance used per call and across the selected period. It subtracts the idle rate and scales the observed pace to 11 hours. The approximate 95% interval describes sampling variation in cost per call. Other clients, delayed reporting and differences in workload can bias the estimate. A long range can span multiple weekly allowances.
+
+**Run benchmark** requires a second click and can spend up to seven Antigravity model calls. Leave the account idle for several minutes. Equivalent Persian and English tasks run on the saved translation model. Fixed synthetic prompts and replies compare the previous separate translation requests with the current batched version and a local memory replay. Successful trials alternate short and longer examples. Benchmark traffic is excluded from ordinary translation statistics. If the meter cannot resolve the changes or another translation overlaps, the trial can consume quota without recording a comparison.
+
+The chart adds the English task cost to each translation method. Net savings equal the direct Persian cost minus the English task and optimized translation costs. Treat this as a same-model experiment. When your main assistant uses another account or quota pool, compare the two allowances separately.
+
 ## Security and privacy architecture
 
 - **Write-only API key fields.** The bridge encrypts keys with [Windows DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) under the current Windows user and stores them in `*.dpapi`. The UI receives only key-presence flags. Newly typed keys briefly exist in the settings form and bridge memory. The bridge decrypts them for requests. Other software running as the same Windows user may also be able to decrypt them.
@@ -136,6 +150,7 @@ Failed background work gets one delayed retry before it waits for an explicit re
 | --- | --- |
 | [chat.js](chat.js) | Toolbar, Settings, editor handling, reply queue, original text restoration and RTL/BiDi rendering |
 | [bridge.py](bridge.py) | Window discovery, CDP bindings, request scheduling, SQLite cache, usage and app state |
+| [quota.py](quota.py) | Antigravity weekly meter, idle controls, interval estimates and synthetic benchmark |
 | [translate.py](translate.py) | Prompt construction, masking, validation, DPAPI, provider configuration, HTTP clients and CLI workers |
 | [launch.py](launch.py) | Starts the installed bridge and launches the chosen desktop app with loopback debugging |
 | [install.ps1](install.ps1) | Per-user installation, shortcuts, sign-in registration and bridge startup |
