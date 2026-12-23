@@ -1602,6 +1602,9 @@
     if (revealing) pump()
   }
 
+  const agBody = '.text-base.leading-relaxed.select-text,.chat-markdown'
+  const agSkip = 'details,[data-testid=worked-for-collapsible],[data-testid=turn-cards-container],[data-chat-fa]'
+
   function messages() {
     const scope = activeBox?.closest('[data-chat-column]') || document
     const nodes = []
@@ -1611,13 +1614,12 @@
       if (steps.length) {
         for (const step of steps) {
           for (const body of step.querySelectorAll('.text-base.leading-relaxed.select-text')) {
-            if (body.closest('[data-step-index]') === step && body.getClientRects().length &&
-                !body.closest('details,[data-testid=worked-for-collapsible],[data-testid=turn-cards-container],[data-chat-fa]')) {
+            if (body.closest('[data-step-index]') === step && body.getClientRects().length && !body.closest(agSkip)) {
               nodes.push(body)
             }
           }
         }
-      } else {
+      } else if (t3 || [...container.querySelectorAll(agBody)].some(b => b.getClientRects().length && !b.closest(agSkip))) {
         nodes.push(container)
       }
     }
@@ -1692,9 +1694,10 @@
   }
 
   function proseParts(node) {
-    const markdown = t3 && node.querySelector('.chat-markdown')
+    const bodySel = t3 ? '.chat-markdown' : agBody
+    const markdown = node.matches(bodySel) ? null : node.querySelector(bodySel)
     return Array.from(node.querySelectorAll(prose)).filter(el =>
-      (!markdown || el.closest('.chat-markdown')) && (layers.has(el) || el.getClientRects().length) &&
+      (!markdown || el.closest(bodySel)) && (layers.has(el) || el.getClientRects().length) &&
       !el.closest(special + ',[data-chat-fa],details:not([open]),[data-testid=worked-for-collapsible],[data-testid=turn-cards-container]') &&
       !node.contains(el.parentElement.closest(prose)) && el.textContent.trim() && !hasMarkerText(el))
   }

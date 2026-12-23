@@ -734,6 +734,17 @@ class Chat(unittest.TestCase):
                     page.evaluate("txt => complete(txt)", '\n⟦P⟧\n'.join(reply_map[p] for p in batch_parts))
                     # Scrolling up / prepending older history above known rows must stay idle (0 new calls).
                     calls_after_stream = page.evaluate('calls.length')
+                    if app == 'Antigravity':
+                        # Mid-task Antigravity working turn (update_steps checklist before any reply body) must make 0 calls.
+                        page.evaluate("""() => {
+                          const pending = document.createElement('div')
+                          pending.dataset.testid = 'agent-response'
+                          pending.innerHTML = '<div><button data-testid="worked-for-collapsible">Worked for 4m</button><ul><li><svg></svg>Back up target pricing files</li><li><svg></svg>Create wholesale pricing module</li></ul><p>Writing wholesale-pricing.php</p></div>'
+                          document.body.insertBefore(pending, document.querySelector('form'))
+                          advance()
+                          pending.remove()
+                        }""")
+                        self.assertEqual(page.evaluate('calls.length'), calls_after_stream)
                     page.evaluate("""app => {
                       let node = document.createElement('div')
                       if (app === 't3code') { node.dataset.messageId = '0'; node.dataset.messageRole = 'assistant' }
