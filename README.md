@@ -93,10 +93,10 @@ The toolbar runs inside the desktop app. A Python bridge handles translation and
 
 ## Requirements
 
-- Windows 10 or 11 and Python 3.10+ with `python.exe`, `pythonw.exe` and pip. Keep the chosen Python installation available after setup.
+- Windows 10 or 11. The installer automatically detects Python 3.10+ (or installs Python 3.12 per-user via `winget` if missing) and creates a private isolated environment at `%LOCALAPPDATA%\ChatTranslate\venv`.
 - One or both desktop apps at their standard per-user paths below. The bridge checks executable paths and relies on the apps' current page structure.
 - One working provider. Hosted services can require an account, API key and paid quota. Local CLI providers require a compatible CLI and its own sign-in.
-- [Runtime dependencies](requirements.txt) include Requests, psutil, pywin32, `markdown-it-py` (used for background reply pre-translation) and websockets 15 or later. The bridge uses the [explicit WebSocket proxy setting](https://websockets.readthedocs.io/en/stable/project/changelog.html) for local connections.
+- [Runtime dependencies](requirements.txt) (installed automatically into the private venv) include Requests, psutil, pywin32, `markdown-it-py` (used for background reply pre-translation) and websockets 15 or later. The bridge uses the [explicit WebSocket proxy setting](https://websockets.readthedocs.io/en/stable/project/changelog.html) for local connections.
 
 | Desktop app | Expected executable |
 | --- | --- |
@@ -105,23 +105,24 @@ The toolbar runs inside the desktop app. A Python bridge handles translation and
 
 ## Installation and Windows auto-start
 
-1. Download or clone this repository. Open PowerShell in its root as your normal Windows user. Finish active tasks and fully quit the desktop apps, including any tray instances.
-2. Install the dependencies and run the installer.
+Finish active tasks and fully quit **T3 Code** and **Antigravity** (including tray instances), then open PowerShell as your normal Windows user and run:
 
-   ```powershell
-   python -m pip install -r requirements.txt
-   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
-   ```
+```powershell
+irm https://raw.githubusercontent.com/mad-helpers/chat-translate/main/install.ps1 | iex
+```
 
-3. Open **T3 Code + Translate** or **Antigravity + Translate** from the desktop. Allow a few seconds for the toolbar to appear above the composer.
-4. Open **Settings**, configure a provider and choose **Save settings**. Close the popup, select the provider on the toolbar, then click **Translate off** to turn it on.
+1. Open **T3 Code + Translate** or **Antigravity + Translate** from the desktop. Allow a few seconds for the toolbar to appear above the composer.
+2. Open **Settings**, configure a provider and choose **Save settings**. Close the popup, select the provider on the toolbar, then click **Translate off** to turn it on.
+
+To install or update from a local clone instead of downloading from GitHub, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1` from the repository root.
 
 ### What the installer changes
 
-- Copies and verifies the four runtime files in `%LOCALAPPDATA%\ChatTranslate`. The bridge runs from that directory. Editing a clone does not update the installed copy.
-- Creates both desktop shortcuts and registers the **ChatTranslate** logon scheduled task (with a 5-minute watchdog; falls back to `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` if task registration is unavailable). The bridge starts at sign-in and waits for supported windows.
-- Adds `--remote-debugging-address=127.0.0.1 --remote-debugging-port=0` to matching standard shortcuts on the desktop, in the user's Start menu and among pinned taskbar shortcuts. Shortcuts with existing debugging options are skipped. Keep the printed **Patched** paths for removal.
-- Restarts the installed bridge. Re-run the same commands to update after finishing any in-flight translations. Existing settings and cache are retained. If you use a virtual environment, keep it in place and activate it again before updating.
+- Finds Python 3.10+ (or installs Python 3.12 per-user via `winget` if missing) and sets up an isolated virtual environment in `%LOCALAPPDATA%\ChatTranslate\venv` without modifying your global Python packages.
+- Copies and verifies the runtime files and `uninstall.ps1` in `%LOCALAPPDATA%\ChatTranslate`. The bridge runs from that directory.
+- Creates both desktop shortcuts and registers the **ChatTranslate** logon scheduled task (with a 5-minute watchdog; falls back to `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` if task registration is unavailable).
+- Adds `--remote-debugging-address=127.0.0.1 --remote-debugging-port=0` to matching standard shortcuts on the desktop, in the user's Start menu and among pinned taskbar shortcuts, and records them in `patched-shortcuts.json` for automatic cleanup on uninstall. Shortcuts with existing debugging options are skipped.
+- Registers **ChatTranslate** in **Windows Settings → Apps** (per-user `HKCU`) for 1-click uninstall and starts the installed bridge. Re-running the one-line command updates in place while preserving your settings, keys and cache.
 
 ## Configuration guide
 
@@ -202,26 +203,28 @@ The chart adds the English task cost to each translation method. Net savings equ
 | [quota.py](quota.py) | Antigravity weekly meter, idle controls, interval estimates and synthetic benchmark |
 | [translate.py](translate.py) | Prompt construction, masking, validation, DPAPI, provider configuration, HTTP clients and CLI workers |
 | [launch.py](launch.py) | Starts the installed bridge and launches the chosen desktop app with loopback debugging |
-| [install.ps1](install.ps1) | Per-user installation, shortcuts, sign-in registration and bridge startup |
-| [test_chat.py](test_chat.py) | Windows integration checks and Playwright fixtures for both app layouts |
+| [install.ps1](install.ps1) | One-line or local per-user installation, auto-Python, isolated venv, shortcuts, Apps entry and bridge startup |
+| [uninstall.ps1](uninstall.ps1) | Stops bridge, removes auto-start and Apps entry, restores patched shortcuts and cleans `%LOCALAPPDATA%\ChatTranslate` |
+| [test_chat.py](test_chat.py) | Windows integration checks, installer/uninstaller tests and Playwright fixtures for both app layouts |
 
 ## Disable auto-start or uninstall
 
-**Disable sign-in startup** by removing the ChatTranslate logon task (and any fallback Run value) in PowerShell.
+**1-click uninstall (recommended):** open **Windows Settings → Apps → Installed apps**, find **ChatTranslate**, and click **Uninstall**.
+
+Or run the uninstaller directly from PowerShell (add `-KeepData` to keep `cache.db`, settings and keys):
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\ChatTranslate\uninstall.ps1"
+```
+
+Uninstall stops the bridge, removes auto-start and the **+ Translate** shortcuts, automatically removes the appended debugging flags from patched standard shortcuts, deletes the Apps entry, and removes `%LOCALAPPDATA%\ChatTranslate`. Revoke provider keys separately if needed.
+
+**Disable sign-in startup only** (without uninstalling):
 
 ```powershell
 Unregister-ScheduledTask -TaskName ChatTranslate -Confirm:$false -ErrorAction SilentlyContinue
 Remove-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name ChatTranslate -ErrorAction SilentlyContinue
 ```
-
-This leaves the current process running. The **+ Translate** shortcuts can start the bridge again. Standard shortcuts retain their debugging flags until you remove them.
-
-**Uninstall completely**
-
-1. Disable sign-in startup above, finish active tasks, fully quit both apps and delete the two **+ Translate** shortcuts.
-2. In each standard shortcut listed as **Patched** during setup, open **Properties → Target** and remove only the appended `--remote-debugging-address=127.0.0.1 --remote-debugging-port=0`. Preserve the executable and all other arguments. Check desktop, Start menu and pinned taskbar copies.
-3. Sign out of Windows and back in to stop the bridge. Alternatively, in Task Manager, verify the command line points to `%LOCALAPPDATA%\ChatTranslate\bridge.py` before ending that specific process.
-4. Delete `%LOCALAPPDATA%\ChatTranslate` if you want to erase the installed files, keys, settings and translation history. This removes local copies. Revoke provider keys separately if needed.
 
 ## Troubleshooting
 

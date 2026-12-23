@@ -1,11 +1,14 @@
 import asyncio
 import json
+import os
 import re
 import runpy
 import sqlite3
+import subprocess
 import tempfile
 import time
 import unittest
+import winreg
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
@@ -1741,6 +1744,131 @@ class Chat(unittest.TestCase):
                     self.assertTrue(page.locator('a strong').is_visible())
                     page.close()
             browser.close()
+
+    def test_installer_and_uninstaller(self):
+        repo = Path(__file__).resolve().parent
+        install_ps1 = repo / "install.ps1"
+        uninstall_ps1 = repo / "uninstall.ps1"
+        self.assertTrue(install_ps1.is_file() and uninstall_ps1.is_file())
+        with tempfile.TemporaryDirectory() as raw:
+            base = Path(raw)
+            install_root = base / "Install"
+            desktop = base / "Desktop"
+            programs = base / "Programs"
+            taskbar = base / "TaskBar"
+            for folder in (desktop, programs, taskbar):
+                folder.mkdir()
+            tag = f"ChatTranslate_Test_{os.getpid()}_{int(time.time())}"
+            reg_subkey = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{tag}"
+            reg_ps_path = rf"HKCU:\{reg_subkey}"
+            t3_exe = Path(os.environ["LOCALAPPDATA"]) / "Programs/t3code/T3 Code (Beta).exe"
+            lnk_plain = desktop / "T3 Plain.lnk"
+            lnk_extra = programs / "T3 Extra.lnk"
+            lnk_custom = taskbar / "T3 CustomCdp.lnk"
+
+            def ps(cmd):
+                res = subprocess.run(
+                    ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", cmd],
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(res.returncode, 0, f"PowerShell failed:\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
+                return res.stdout
+
+            def make_lnk(path, target, args=""):
+                p = str(path).replace("'", "''")
+                t = str(target).replace("'", "''")
+                a = args.replace("'", "''")
+                ps(f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{p}'); $s.TargetPath='{t}'; $s.Arguments='{a}'; $s.Save()")
+
+            def read_lnk(path):
+                p = str(path).replace("'", "''")
+                out = ps(f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{p}'); Write-Output $s.TargetPath; Write-Output $s.Arguments").splitlines()
+                return (out[0] if out else "", out[1] if len(out) > 1 else "")
+
+            make_lnk(lnk_plain, t3_exe, "")
+            make_lnk(lnk_extra, t3_exe, "--custom-flag")
+            make_lnk(lnk_custom, t3_exe, "--remote-debugging-port=9222")
+            try:
+                install_args = [
+                    "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(install_ps1),
+                    "-InstallRoot", str(install_root),
+                    "-DesktopDir", str(desktop),
+                    "-ProgramsDir", str(programs),
+                    "-TaskbarDir", str(taskbar),
+                    "-UninstallRegPath", reg_ps_path,
+                    "-TaskName", tag,
+                    "-SourceDir", str(repo),
+                    "-NoStart",
+                ]
+                res = subprocess.run(install_args, capture_output=True, text=True, check=False)
+                self.assertEqual(res.returncode, 0, f"install.ps1 failed:\n{res.stdout}\n{res.stderr}")
+
+                venv_py = install_root / "venv/Scripts/python.exe"
+                venv_pyw = install_root / "venv/Scripts/pythonw.exe"
+                self.assertTrue(venv_py.is_file() and venv_pyw.is_file())
+                for name in ("launch.py", "quota.py", "bridge.py", "translate.py", "chat.js", "uninstall.ps1"):
+                    self.assertEqual((install_root / name).read_bytes(), (repo / name).read_bytes())
+
+                t3_lnk_target, t3_lnk_args = read_lnk(desktop / "T3 Code + Translate.lnk")
+                self.assertEqual(Path(t3_lnk_target), venv_pyw)
+                self.assertIn(str(install_root / "launch.py"), t3_lnk_args)
+
+                cdp = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=0"
+                self.assertEqual(read_lnk(lnk_plain)[1], cdp)
+                self.assertEqual(read_lnk(lnk_extra)[1], f"--custom-flag {cdp}")
+                self.assertEqual(read_lnk(lnk_custom)[1], "--remote-debugging-port=9222")
+
+                recorded = json.loads((install_root / "patched-shortcuts.json").read_text(encoding="utf-8"))
+                self.assertIn(str(lnk_plain), recorded)
+                self.assertIn(str(lnk_extra), recorded)
+                self.assertNotIn(str(lnk_custom), recorded)
+
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, reg_subkey) as key:
+                    self.assertEqual(winreg.QueryValueEx(key, "DisplayName")[0], "ChatTranslate")
+                    self.assertEqual(winreg.QueryValueEx(key, "InstallLocation")[0], str(install_root))
+                    self.assertIn(str(install_root / "uninstall.ps1"), winreg.QueryValueEx(key, "UninstallString")[0])
+
+                # KeepData uninstall removes runtime, venv, shortcuts, task and Apps entry while preserving user data.
+                sentinel = install_root / "cache.db"
+                sentinel.write_text("keep-me", encoding="utf-8")
+                un_base = [
+                    "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(install_root / "uninstall.ps1"),
+                    "-Quiet",
+                    "-InstallRoot", str(install_root),
+                    "-DesktopDir", str(desktop),
+                    "-ProgramsDir", str(programs),
+                    "-TaskbarDir", str(taskbar),
+                    "-UninstallRegPath", reg_ps_path,
+                    "-TaskName", tag,
+                ]
+                res = subprocess.run(un_base + ["-KeepData"], capture_output=True, text=True, check=False)
+                self.assertEqual(res.returncode, 0, f"uninstall -KeepData failed:\n{res.stdout}\n{res.stderr}")
+                self.assertTrue(sentinel.is_file())
+                self.assertFalse((install_root / "venv").exists())
+                self.assertFalse((desktop / "T3 Code + Translate.lnk").exists())
+                self.assertEqual(read_lnk(lnk_plain)[1], "")
+                self.assertEqual(read_lnk(lnk_extra)[1], "--custom-flag")
+                self.assertEqual(read_lnk(lnk_custom)[1], "--remote-debugging-port=9222")
+                with self.assertRaises(FileNotFoundError):
+                    winreg.OpenKey(winreg.HKEY_CURRENT_USER, reg_subkey)
+
+                # Full uninstall (as invoked from Windows Settings -> Apps) deletes InstallRoot completely.
+                res = subprocess.run(install_args, capture_output=True, text=True, check=False)
+                self.assertEqual(res.returncode, 0, f"re-install failed:\n{res.stdout}\n{res.stderr}")
+                res = subprocess.run(un_base, capture_output=True, text=True, check=False)
+                self.assertEqual(res.returncode, 0, f"full uninstall failed:\n{res.stdout}\n{res.stderr}")
+                self.assertFalse(install_root.exists())
+                self.assertEqual(read_lnk(lnk_plain)[1], "")
+                self.assertEqual(read_lnk(lnk_extra)[1], "--custom-flag")
+                self.assertEqual(read_lnk(lnk_custom)[1], "--remote-debugging-port=9222")
+            finally:
+                subprocess.run(
+                    ["powershell.exe", "-NoProfile", "-Command",
+                     f"Unregister-ScheduledTask -TaskName '{tag}' -Confirm:$false -ErrorAction SilentlyContinue; "
+                     f"Remove-ItemProperty -LiteralPath 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name '{tag}' -ErrorAction SilentlyContinue; "
+                     f"Remove-Item -LiteralPath '{reg_ps_path}' -Recurse -Force -ErrorAction SilentlyContinue"],
+                    capture_output=True, check=False,
+                )
 
 
 if __name__ == "__main__":
