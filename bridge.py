@@ -69,6 +69,28 @@ def log_err(label: str, exc: BaseException):
         pass
 
 
+def usage_report(path: Path) -> dict:
+    """Local counters only. Antigravity reports cache reads separately from input."""
+    report = {"lifetime": [], "daily": []}
+    if not path.is_file():
+        return report
+    con = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+    con.row_factory = sqlite3.Row
+    try:
+        for key, query in (
+            ("lifetime", "SELECT provider, calls, cache_hits, input_tokens, cached_tokens, output_tokens FROM usage ORDER BY provider"),
+            ("daily", "SELECT * FROM usage_daily ORDER BY day DESC, provider, lane LIMIT 100"),
+        ):
+            if key == "daily" and not con.execute("SELECT 1 FROM sqlite_master WHERE name='usage_daily'").fetchone():
+                continue
+            for row in con.execute(query):
+                total = row["input_tokens"] + (row["cached_tokens"] if row["provider"] == "Antigravity" else 0)
+                report[key].append(dict(row, total_input=total))
+        return report
+    finally:
+        con.close()
+
+
 class Store:
     """Crash-safe SQLite store for translations, UI state, per-thread views, and token usage."""
 
@@ -103,6 +125,11 @@ class Store:
                 chars_in INTEGER NOT NULL DEFAULT 0,
                 chars_out INTEGER NOT NULL DEFAULT 0,
                 updated INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS usage_daily (
+                day TEXT, provider TEXT, lane TEXT,
+                calls INTEGER, rejected INTEGER, input_tokens INTEGER, cached_tokens INTEGER, output_tokens INTEGER,
+                PRIMARY KEY (day, provider, lane)
             );
         """)
         self._db.commit()
@@ -150,9 +177,11 @@ class Store:
                 )
             self._db.commit()
 
-    def record_usage(self, provider: str, usage: dict, chars_in: int, chars_out: int, cache_hits: int = 0):
+    def record_usage(self, provider: str, usage: dict, chars_in: int, chars_out: int, cache_hits: int = 0,
+                     *, lane=None, rejected=False):
         now = int(time.time())
         calls = 0 if cache_hits and not usage else 1
+        tokens = [int(usage.get(k) or 0) for k in ("input_tokens", "cached_tokens", "output_tokens")]
         with self._lock:
             self._db.execute("""
                 INSERT INTO usage(provider, calls, cache_hits, input_tokens, cached_tokens, output_tokens, chars_in, chars_out, updated)
@@ -167,12 +196,17 @@ class Store:
                     chars_out = chars_out + excluded.chars_out,
                     updated = excluded.updated
             """, (
-                provider, calls, cache_hits,
-                int(usage.get("input_tokens") or 0),
-                int(usage.get("cached_tokens") or 0),
-                int(usage.get("output_tokens") or 0),
-                chars_in, chars_out, now,
+                provider, calls, cache_hits, *tokens, chars_in, chars_out, now,
             ))
+            if lane and calls:
+                self._db.execute("""
+                    INSERT INTO usage_daily VALUES(?, ?, ?, 1, ?, ?, ?, ?)
+                    ON CONFLICT(day, provider, lane) DO UPDATE SET
+                        calls = calls + 1, rejected = rejected + excluded.rejected,
+                        input_tokens = input_tokens + excluded.input_tokens,
+                        cached_tokens = cached_tokens + excluded.cached_tokens,
+                        output_tokens = output_tokens + excluded.output_tokens
+                """, (time.strftime("%Y-%m-%d"), provider, lane, int(rejected), *tokens))
             self._db.commit()
 
     def save_state(self, app: str, payload: dict):
@@ -513,51 +547,57 @@ def _valid_fa_pair(src: str, dst: str) -> bool:
     return _valid_pair(src, dst, "fa")
 
 
+def _translate_measured(provider, lang, body, retries=2):
+    store = get_store()
+
+    lane = "prompt" if lang == "en" else "reply"
+
+    def record_rejection(usage, chars_in, chars_out):
+        store.record_usage(provider, usage, chars_in, chars_out, lane=lane, rejected=True)
+
+    translated, usage = translate_meta(provider, lang, body, retries=retries, on_rejected=record_rejection)
+    if not usage.get("skipped"):
+        store.record_usage(provider, usage, usage.get("chars_in", len(body)),
+                           usage.get("chars_out", len(translated)), lane=lane)
+    return translated
+
+
 def _translate_reply_batch(provider: str, lang: str, missing: list[str], cancel: threading.Event | None = None) -> list[str]:
-    """Translate reply blocks; keep valid entries and recurse only on failing blocks without multiplying retries."""
-    if cancel is not None and cancel.is_set():
-        raise ValueError("timeout")
-    st = get_store()
-    req_text = "\n⟦P⟧\n".join(missing)
-    try:
-        # Use single attempt on multi-block batches so bisection handles errors without 2x retries per split level.
-        translated, usage = translate_meta(provider, lang, req_text, retries=1) if len(missing) > 1 else translate_meta(provider, lang, req_text)
-        values = [v.strip() for v in translated.split("⟦P⟧")]
-        if len(values) != len(missing):
-            if not usage.get("skipped"):
-                st.record_usage(provider, usage, len(req_text), len(translated))
+    """Keep good blocks and bound recovery across the whole batch, including failed child calls."""
+    remaining = 4
+
+    def run(parts):
+        nonlocal remaining
+        if cancel is not None and cancel.is_set():
+            raise ValueError("timeout")
+        if not remaining:
             raise ValueError("incomplete")
-        valid_pairs = []
-        out = [None] * len(missing)
-        bad_idx = []
-        for idx, (src, val) in enumerate(zip(missing, values)):
-            if _valid_pair(src, val, lang):
-                valid_pairs.append((src, val))
-                out[idx] = val
-            else:
-                bad_idx.append(idx)
-        if valid_pairs:
-            st.put_pairs(lang, valid_pairs, provider)
-        if not usage.get("skipped"):
-            st.record_usage(provider, usage, len(req_text), len(translated))
-        if not bad_idx:
-            return out
-        if len(missing) == 1:
-            raise ValueError("incomplete")
-        # Reuse already-validated blocks and only retry the failing subset (no wasted re-translation of good blocks).
-        retry_items = [missing[i] for i in bad_idx]
-        if len(retry_items) == len(missing):
-            mid = len(missing) // 2
-            return _translate_reply_batch(provider, lang, missing[:mid], cancel) + _translate_reply_batch(provider, lang, missing[mid:], cancel)
-        retried = _translate_reply_batch(provider, lang, retry_items, cancel)
-        for i, val in zip(bad_idx, retried):
-            out[i] = val
-        return out
-    except ValueError as err:
-        if len(missing) > 1 and str(err) in ("incomplete", "tokens", "language", "sensitive"):
-            mid = len(missing) // 2
-            return _translate_reply_batch(provider, lang, missing[:mid], cancel) + _translate_reply_batch(provider, lang, missing[mid:], cancel)
-        raise
+        remaining -= 1
+        try:
+            translated = _translate_measured(provider, lang, "\n⟦P⟧\n".join(parts), 2 if len(missing) == 1 else 1)
+            values = [v.strip() for v in translated.split("⟦P⟧")]
+            if len(values) != len(parts):
+                raise ValueError("incomplete")
+        except ValueError as err:
+            if remaining < 2 or len(parts) == 1 or str(err) not in ("incomplete", "tokens", "language", "sensitive"):
+                raise
+            mid = len(parts) // 2
+            return run(parts[:mid]) + run(parts[mid:])
+
+        good = [(src, val) for src, val in zip(parts, values) if _valid_pair(src, val, lang)]
+        if not good:
+            if remaining < 2 or len(parts) == 1:
+                raise ValueError("incomplete")
+            mid = len(parts) // 2
+            return run(parts[:mid]) + run(parts[mid:])
+        get_store().put_pairs(lang, good, provider)
+        result = dict(good)
+        bad = [src for src in parts if src not in result]
+        if bad:
+            result.update(zip(bad, run(bad)))
+        return [result[src] for src in parts]
+
+    return run(missing)
 
 
 def translate_cached(provider: str, lang: str, body: str, cancel: threading.Event | None = None) -> str:
@@ -568,29 +608,66 @@ def translate_cached(provider: str, lang: str, body: str, cancel: threading.Even
         raw_cached = st.lookup(lang, parts)
         cached = {src: dst for src, dst in raw_cached.items() if _valid_pair(src, dst, lang)}
         passthrough = {p: p for p in parts if p not in cached and is_already_target(p, lang)}
-        missing_idx = [i for i, p in enumerate(parts) if p not in cached and p not in passthrough]
-        if not missing_idx:
-            if cached:
-                st.record_usage(provider, {}, 0, 0, cache_hits=sum(1 for p in parts if p in cached))
-            return "\n⟦P⟧\n".join(cached.get(p, passthrough.get(p, p)) for p in parts)
         if cached:
             st.record_usage(provider, {}, 0, 0, cache_hits=sum(1 for p in parts if p in cached))
-        missing = [parts[i] for i in missing_idx]
-        values = _translate_reply_batch(provider, lang, missing, cancel)
-        out = [cached.get(p, passthrough.get(p, "")) for p in parts]
-        for idx, val in zip(missing_idx, values):
-            out[idx] = val
-        return "\n⟦P⟧\n".join(out)
+        cached.update(passthrough)
+        missing = list(dict.fromkeys(p for p in parts if p not in cached))
+        if missing:
+            cached.update(zip(missing, _translate_reply_batch(provider, lang, missing, cancel)))
+        return "\n⟦P⟧\n".join(cached[p] for p in parts)
 
     hit = st.get(lang, body)
     if hit is not None:
         st.record_usage(provider, {}, 0, 0, cache_hits=1)
         return hit
-    translated, usage = translate_meta(provider, lang, body)
+    translated = _translate_measured(provider, lang, body)
     st.put_pairs(lang, [(body, translated)], provider)
-    if not usage.get("skipped"):
-        st.record_usage(provider, usage, len(body), len(translated))
     return translated
+
+
+async def _pretranslate_messages(messages, entry, provider, lang, cancel, can_run):
+    """Batch one watched conversation at a time and retry failures once after a cooldown."""
+    retry = entry.setdefault("retry", {})
+    now = time.time()
+    sources = {}
+    for mid, text in messages:
+        if mid in entry["seen"] or retry.get(mid, 0) > now:
+            continue
+        sources[mid] = [part for block in md_to_blocks(text) if not is_already_target(block, lang)
+                        for part in _split_long_block(block) if part and not is_already_target(part, lang)]
+    if not sources:
+        return []
+    parts = list(dict.fromkeys(part for group in sources.values() for part in group))
+    cached = await asyncio.to_thread(get_store().lookup, lang, parts)
+    missing = [part for part in parts if not _valid_pair(part, cached.get(part), lang)]
+    seeded = []
+    failed = set()
+    while missing:
+        batch = [missing.pop(0)]
+        size = len(batch[0])
+        while missing and size + len(missing[0]) + 5 <= 4500 and len(batch) < 16:
+            size += len(missing[0]) + 5
+            batch.append(missing.pop(0))
+        try:
+            async with background, limits:
+                if cancel.is_set() or not can_run():
+                    return seeded
+                result = await asyncio.to_thread(translate_cached, provider, lang, "\n⟦P⟧\n".join(batch), cancel)
+            seeded.extend(zip(batch, (v.strip() for v in result.split("⟦P⟧")), strict=True))
+        except Exception as err:
+            log_err("bg_pretranslate", err)
+            failed.update(batch)
+            break
+    for mid, group in sources.items():
+        if failed.intersection(group):
+            if mid not in retry:
+                retry[mid] = time.time() + 30
+                continue
+        elif missing and not set(group).isdisjoint(missing):
+            continue
+        entry["seen"].add(mid)
+        retry.pop(mid, None)
+    return seeded
 
 
 def targets():
@@ -822,56 +899,22 @@ async def serve(url, app):
                 for tid, entry in list(watched.items()):
                     if cancel_ev.is_set() or tx_workers or tid == active_thread or not app_st.get("on") or app_st.get("mode", "smart") == "manual":
                         continue
-                    msgs = await asyncio.to_thread(_bg_new_messages, app, tid, entry["wm"], entry["seen"])
-                    for mid, text in msgs:
-                        if cancel_ev.is_set() or tx_workers or tid == active_thread:
-                            break
-                        raw_blocks = md_to_blocks(text)
-                        parts = []
-                        seen_p = set()
-                        for b in raw_blocks:
-                            if is_already_target(b, target_lang):
-                                continue
-                            for piece in _split_long_block(b):
-                                if piece and piece not in seen_p and not is_already_target(piece, target_lang):
-                                    seen_p.add(piece)
-                                    parts.append(piece)
-                        if not parts:
-                            entry["seen"].add(mid)
-                            continue
-                        existing = await asyncio.to_thread(st.lookup, target_lang, parts)
-                        missing = [p for p in parts if not (p in existing and _valid_pair(p, existing[p], target_lang))]
-                        seeded = []
-                        ok_all = True
-                        while missing and not cancel_ev.is_set():
-                            batch = [missing.pop(0)]
-                            blen = len(batch[0])
-                            while missing and blen + len(missing[0]) + 5 <= 4500 and len(batch) < 16:
-                                blen += len(missing[0]) + 5
-                                batch.append(missing.pop(0))
-                            try:
-                                async with background:
-                                    async with limits:
-                                        val = await asyncio.to_thread(
-                                            translate_cached, provider, target_lang, "\n⟦P⟧\n".join(batch), cancel_ev
-                                        )
-                                vals = [v.strip() for v in val.split("⟦P⟧")]
-                                if len(vals) == len(batch):
-                                    for src, dst in zip(batch, vals):
-                                        if _valid_pair(src, dst, target_lang):
-                                            seeded.append([src, dst])
-                            except Exception as err:
-                                log_err("bg_pretranslate", err)
-                                ok_all = False
-                                break
-                        if seeded and not cancel_ev.is_set():
-                            await send(
-                                "Runtime.evaluate",
-                                expression="globalThis.chatCacheSeed?.(" + json.dumps([target_lang, seeded], ensure_ascii=False) + ")",
-                                contextId=ctx,
-                            )
-                        if ok_all:
-                            entry["seen"].add(mid)
+                    cooling = {mid for mid, until in entry.get("retry", {}).items() if until > time.time()}
+                    msgs = await asyncio.to_thread(_bg_new_messages, app, tid, entry["wm"], entry["seen"] | cooling)
+
+                    def can_run():
+                        return (not tx_workers and tid != active_thread and app_st.get("on")
+                                and app_st.get("mode", "smart") != "manual"
+                                and app_st.get("provider", provider) == provider
+                                and sanitize_lang(app_st.get("targetLang") or "fa") == target_lang)
+
+                    seeded = await _pretranslate_messages(msgs, entry, provider, target_lang, cancel_ev, can_run)
+                    if seeded and not cancel_ev.is_set():
+                        await send(
+                            "Runtime.evaluate",
+                            expression="globalThis.chatCacheSeed?.(" + json.dumps([target_lang, seeded], ensure_ascii=False) + ")",
+                            contextId=ctx,
+                        )
             finally:
                 bg_busy = False
 
@@ -969,6 +1012,9 @@ async def main():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--usage"]:
+        print(json.dumps(usage_report(PRIVATE / "cache.db"), indent=2))
+        sys.exit(0)
     PRIVATE.mkdir(exist_ok=True)
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateMutexW.restype = ctypes.c_void_p

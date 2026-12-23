@@ -104,6 +104,17 @@ The toolbar initially selects Codex in T3 Code and Antigravity in Antigravity. S
 
 **Check the connection.** After saving, select the provider on the toolbar, reopen Settings and choose **Test active provider**. This sends the sample “Connection works.” to the saved provider and can consume quota even with translation off. Look for a translated sample and the elapsed time.
 
+## Tracking translation usage
+
+Run `python bridge.py --usage` from the project folder. This reads local counters without sending a translation, opening a CLI session or showing message text. It works while the bridge is running.
+
+- **Lifetime** includes previous versions. **Daily** starts with this update and shows the latest 100 local date, provider and direction combinations. The prompt lane translates outgoing text. The reply lane covers both on-screen and background responses.
+- **Calls** count returned translation results, including results rejected by the translator’s validation checks. **Rejected** is a subset. Failed connections, missing provider statistics and the Settings connection test can leave gaps. Older totals omit some retries.
+- **Total input** adds Antigravity’s separate cache reads to its input count. Codex and OpenAI-compatible endpoints normally include cached tokens in input already. Some custom endpoints report no usage. **Cache hits** count only backend block lookups on the translation path. Reusing an in-memory translation in the app can bypass these counters entirely.
+- **Subscription limits** depend on the provider and model. These counters do not measure quota percentages. Compare the same provider over similar workloads and check the account’s usage meter separately.
+
+Smart and Auto group pending replies within a conversation and skip duplicate blocks. Failed background work gets one delayed retry before it waits for an explicit request or a return to the conversation. Manual mode avoids automatic reply translation. Prompt and reply workers stay separate. Antigravity normally rotates after eight turns and can reuse a recent, cache-heavy session for up to twelve.
+
 ## Security and privacy architecture
 
 - **Write-only API key fields.** The bridge encrypts keys with [Windows DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) under the current Windows user and stores them in `*.dpapi`. The UI receives only key-presence flags. Newly typed keys briefly exist in the settings form and bridge memory. The bridge decrypts them for requests. Other software running as the same Windows user may also be able to decrypt them.

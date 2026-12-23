@@ -1,3 +1,4 @@
+import asyncio
 import json
 import re
 import runpy
@@ -359,6 +360,108 @@ class Chat(unittest.TestCase):
                         self.assertEqual(page.locator('[data-chat-fa],[data-chat-source],[data-chat-display]').count(), 0)
                         page.get_by_role('button', name='Show translation', exact=True).click()
                     page.close()
+            browser.close()
+
+    def test_rapid_warm_worker_reuse_is_bounded(self):
+        worker = tr_mod._AgyWorker()
+        with patch.object(tr_mod, "_active_agy_cred_stamp", return_value=None), \
+                patch("translate.time.monotonic", return_value=200), \
+                patch.object(worker, "_stop_locked", side_effect=RuntimeError("rotate")):
+            worker._proc = SimpleNamespace(poll=lambda: None)
+            worker._model, worker._lang = "test", "fa"
+            worker._turns, worker._last_used = 8, 170
+            worker._last_input = (2500, 39000)
+            worker._ensure_locked("test", "fa")
+            for turns, age, usage in [(12, 30, (2500, 39000)), (8, 310, (2500, 39000)),
+                                      (8, 15, (42500, 0)), (8, 10, (3000, 51000))]:
+                worker._turns, worker._last_used, worker._last_input = turns, 200-age, usage
+                with self.assertRaisesRegex(RuntimeError, "rotate"):
+                    worker._ensure_locked("test", "fa")
+            worker._proc = None
+
+    def test_translation_spend(self):
+        store = bridge.Store(tr_mod.PRIVATE / 'usage.db')
+        self.addCleanup(store.close)
+        usage = {"input_tokens": 80, "cached_tokens": 20, "output_tokens": 5}
+        with patch.object(bridge, "_store", store), patch("translate.cli") as cli:
+            cli.side_effect = [("wrong language", usage), ("درست شد", usage)]
+            self.assertEqual(bridge.translate_cached("Antigravity", "fa", "Fixed this issue"), "درست شد")
+            stats = store.snapshot("t3code")["stats"]["Antigravity"]
+            self.assertEqual((stats["calls"], stats["input_tokens"], stats["cached_tokens"], stats["output_tokens"]), (2, 160, 40, 10))
+            cli.side_effect = [("Check this.", usage)]
+            prefix = "Please inspect the first report.\n⟦P⟧\n"
+            out = bridge.translate_cached("Antigravity", "en", prefix + "بررسی کن")
+            self.assertEqual(out, prefix + "Check this.")
+            self.assertNotIn("first report", cli.call_args.args[1])
+            report = bridge.usage_report(tr_mod.PRIVATE / 'usage.db')
+            self.assertNotIn("first report", json.dumps(report))
+            self.assertEqual(report["lifetime"][0]["total_input"], 300)
+            self.assertEqual([(r["lane"], r["calls"], r["rejected"]) for r in report["daily"]],
+                             [("prompt", 1, 0), ("reply", 2, 1)])
+            store.record_usage("Codex", usage, 12, 4)
+            self.assertEqual(bridge.usage_report(tr_mod.PRIVATE / 'usage.db')["lifetime"][1]["total_input"], 80)
+            with self.assertRaisesRegex(ValueError, "sensitive"):
+                translate("Antigravity", "en", "This is my token=example\n⟦P⟧\nبررسی کن")
+
+    def test_failed_block_does_not_replay_siblings(self):
+        store = bridge.Store(tr_mod.PRIVATE / 'batch.db')
+        self.addCleanup(store.close)
+        with patch.object(bridge, "_store", store), patch.object(bridge, "translate_meta") as tm:
+            tm.side_effect = [("خوب\n⟦P⟧\n⟦S⟧⟦E⟧ بد", {}), ValueError("language"), ValueError("language")]
+            with self.assertRaisesRegex(ValueError, "language"):
+                bridge.translate_cached("Codex", "fa", "Good block\n⟦P⟧\nRead ⟦S⟧guide⟦E⟧ now")
+            self.assertEqual(tm.call_count, 2)
+            self.assertEqual(store.get("fa", "Good block"), "خوب")
+            tm.reset_mock()
+            tm.side_effect = ValueError("tokens")
+            with self.assertRaisesRegex(ValueError, "tokens"):
+                bridge.translate_cached("Codex", "fa", "\n⟦P⟧\n".join(f"Item {i}" for i in range(16)))
+            self.assertLessEqual(tm.call_count, 4)
+
+    def test_background_batch_and_retry_limit(self):
+        store = bridge.Store(tr_mod.PRIVATE / 'watched.db')
+        self.addCleanup(store.close)
+        entry = {"seen": set()}
+        cancel = bridge.threading.Event()
+        def run(messages):
+            return asyncio.run(bridge._pretranslate_messages(messages, entry, "Antigravity", "fa", cancel, lambda: True))
+
+        with patch.object(bridge, "_store", store), patch.object(bridge, "translate_meta") as tm:
+            tm.return_value = ("اول\n⟦P⟧\nدوم", {})
+            pairs = run([("a", "One"), ("b", "Two\n\nOne")])
+            self.assertEqual(dict(pairs), {"One": "اول", "Two": "دوم"})
+            self.assertEqual(entry["seen"], {"a", "b"})
+            tm.assert_called_once()
+            self.assertEqual(tm.call_args.args[2], "One\n⟦P⟧\nTwo")
+            tm.reset_mock()
+            tm.side_effect = ValueError("timeout")
+            for now in (10, 12, 14, 42, 44, 80):
+                with patch("bridge.time.time", return_value=now):
+                    run([("c", "Unfinished")])
+            self.assertEqual(tm.call_count, 2)
+            self.assertIn("c", entry["seen"])
+
+    def test_show_all_batches_untranslated_rows(self):
+        script = re.sub(r"mode\s*:\s*'closed'", "mode:'open'", Path('chat.js').read_text(encoding="utf8"))
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            page = browser.new_page()
+            page.set_content("""<main></main><form data-chat-composer-form>
+              <div data-testid="composer-editor" contenteditable="true"></div></form>""")
+            page.evaluate("""() => {
+              window.calls = []
+              window.translateText = raw => calls.push(JSON.parse(raw))
+              for (const word of ['Alpha','Beta','Beta','Gamma']) {
+                document.querySelector('main').insertAdjacentHTML('beforeend',
+                  '<div data-message-role="assistant"><div class="chat-markdown"><p>'+word+'</p></div></div>')
+              }
+            }""")
+            page.evaluate('models=>(' + script + ')("t3code", models, {appState:{on:true,provider:"Codex"}})', MODELS)
+            page.locator('#show').click()
+            self.assertEqual(page.evaluate("calls.map(c=>c[3])"), ["Alpha\n⟦P⟧\nBeta\n⟦P⟧\nGamma"])
+            page.evaluate("chatResult(calls[0][0], 'اول⟦P⟧دوم⟦P⟧سوم', '')")
+            self.assertEqual(page.locator('[data-chat-fa]').all_inner_texts(), ['اول', 'دوم', 'دوم', 'سوم'])
+            self.assertEqual(page.evaluate('calls.length'), 1)
             browser.close()
 
     def test_queue(self):
@@ -903,6 +1006,50 @@ class Chat(unittest.TestCase):
             self.assertIn('@chat.js', ag_page.evaluate('agSent[0]'))
             self.assertIn('@bridge.py', ag_page.evaluate('agSent[0]'))
             self.assertEqual(ag_page.evaluate('agSent[0]').count('Hello'), 2)
+            browser.close()
+
+    def test_enter_with_two_files(self):
+        script = re.sub(r"mode\s*:\s*'closed'", "mode:'open'", Path('chat.js').read_text(encoding="utf8"))
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            page = browser.new_page()
+            page.set_content("""<form data-chat-composer-form>
+              <div id="ed" class="ProseMirror" data-testid="composer-editor" contenteditable="true">
+                <p><span data-attachment="1" contenteditable="false">one.md</span> اول</p>
+                <p><span data-attachment="2" contenteditable="false">two.md</span> دوم</p>
+              </div><button type="submit" aria-label="Send">Send</button></form>""")
+            page.evaluate("""() => {
+              window.sent = []
+              const button = document.querySelector('button')
+              window.resetFiles = () => {
+                ed.innerHTML = initial
+                observer.observe(ed, {subtree:true, characterData:true})
+              }
+              const initial = ed.innerHTML
+              window.translateText = raw => chatResult(JSON.parse(raw)[0], 'First⟦P⟧Second', '')
+              document.querySelector('form').onsubmit = e => { e.preventDefault(); sent.push(ed.innerText) }
+              const observer = new MutationObserver(() => {
+                observer.disconnect()
+                button.disabled = true
+                const file = ed.querySelector('[data-attachment]')
+                file.textContent = ''
+                setTimeout(() => { file.textContent = 'one.md'; button.disabled = false }, 120)
+              })
+              observer.observe(ed, {subtree:true, characterData:true})
+            }""")
+            page.evaluate('models=>(' + script + ')("t3code", models, {appState:{on:true,provider:"Codex"}})', MODELS)
+            page.locator('#ed').press('Enter')
+            page.wait_for_timeout(550)
+            self.assertEqual(page.evaluate("sent.map(s=>s.trim().replace(/\\s+/g,' '))"), ["one.md First two.md Second"])
+            for change in ("ed.querySelector('p').lastChild.data = ' edited'",
+                           "ed.querySelector('span').dataset.attachment = 'different'"):
+                page.evaluate("resetFiles()")
+                page.locator('#ed').press('Enter')
+                page.wait_for_function("document.querySelector('button').disabled", timeout=1500)
+                page.evaluate(change)
+                page.wait_for_function("document.querySelector('#chat-translate-desktop').shadowRoot.querySelector('#status').textContent.includes('not sent')", timeout=2000)
+                page.wait_for_function("!document.querySelector('button').disabled", timeout=1500)
+                self.assertEqual(page.evaluate("sent.length"), 1)
             browser.close()
 
     def test_switch_during_send(self):

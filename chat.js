@@ -1723,9 +1723,9 @@
     const primary = candidates.find(r => r.manual) || candidates.findLast(r => r.final) || candidates[0]
     const batchRows = [primary]
     let totalLen = primary.text.length
-    if (!primary.manual && totalLen < 3800) {
+    if (totalLen < 3800) {
       for (const c of candidates) {
-        if (c === primary || c.manual) continue
+        if (c === primary || c.manual !== primary.manual) continue
         if (totalLen + c.text.length + 5 <= 4500 && batchRows.length < 6) {
           batchRows.push(c)
           totalLen += c.text.length + 5
@@ -1964,25 +1964,25 @@
       const ok = await replace(el, after, widgets)
       if (epoch !== generation || !el.isConnected || here !== threadKey()) return
       const expected = normalize(widgets.length ? after.join(' ') : after)
-      const actual = widgets.length ? editableText(el).map(n => n.data).join(' ') : read(el)
-      const exactMatch = ok && normalize(actual) === expected
-      draft = {el, before, widgets, after: read(el), valid: exactMatch}
+      const currentText = () => widgets.length ? editableText(el).map(n => n.data).join(' ') : read(el)
+      const replaced = currentText()
+      const canSubmit = () => !(button?.isConnected && button.disabled || activeBox?.querySelector('button[type=submit]:disabled')) ||
+        !!findSendButton(activeBox)
       await new Promise(resolve => setTimeout(resolve, 40))
-      // ProseMirror/Lexical may remount React widget portals asynchronously (empty shell briefly after RTL->LTR flip).
-      for (let i = 0; widgets.length && i < 10 && epoch === generation && el.isConnected && here === threadKey() &&
-          (read(el) !== draft.after || !intact(el, widgets)) &&
-          normalize(editableText(el).map(n => n.data).join(' ')) === expected; i++) {
+      // File chips can already be empty at the first read. Verify their original signatures after hydration.
+      for (let i = 0; i < 30 && epoch === generation && el.isConnected && here === threadKey() &&
+          currentText() === replaced && (!intact(el, widgets) || !canSubmit()); i++) {
         await new Promise(resolve => setTimeout(resolve, 25))
       }
       if (epoch !== generation || !el.isConnected || here !== threadKey()) {
         if (epoch === generation) status.textContent = ''
         return
       }
-      if (read(el) !== draft.after || !activeBox?.contains(el) || !intact(el, widgets)) {
-        draft = null
+      if (!activeBox?.contains(el) || !intact(el, widgets) || currentText() !== replaced) {
         status.textContent = tr('msgChanged')
         return
       }
+      draft = {el, before, widgets, after: read(el), valid: ok && normalize(replaced) === expected}
       if (!draft.valid) {
         status.textContent = tr('replaceFail')
         return
@@ -1991,6 +1991,7 @@
         status.textContent = tr('draftReady')
         return
       }
+      if (!canSubmit()) { status.textContent = tr('notSent'); return }
       status.textContent = ''
       if (on && mode.value !== 'manual' && isChatThread(thread) && !isDraftRoute(thread)) postStore({type: 'watch', thread})
       replay = true
