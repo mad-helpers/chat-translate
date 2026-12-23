@@ -5,6 +5,8 @@ import runpy
 import sqlite3
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -41,6 +43,8 @@ class Chat(unittest.TestCase):
 
         # Verify both Antigravity oceanic-slate and T3 Code graphite palettes (bar + Settings popup) meet WCAG 2.2 AA.
         pairs = [
+            ('b6baff', '141d28', 3), ('b6baff', '1b1b1f', 3),
+            ('7fb6ae', '141d28', 4.5), ('8fd6c4', '1b1b1f', 4.5),
             # Antigravity
             ('e6ecef', '1b2736', 4.5), ('a8bccb', '141d28', 4.5), ('a8bccb', '1b2736', 4.5),
             ('7fb6ae', '0b1115', 4.5), ('627b91', '141d28', 3.0), ('9bd4cb', '141d28', 3.0),
@@ -403,6 +407,51 @@ class Chat(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "sensitive"):
                 translate("Antigravity", "en", "This is my token=example\n⟦P⟧\nبررسی کن")
 
+    def test_usage_history_counts_calendar_days(self):
+        path = tr_mod.PRIVATE / 'history.db'
+        store = bridge.Store(path)
+        self.addCleanup(store.close)
+        today = date.today()
+        self.assertEqual(bridge.usage_history(path)['days'], [])
+        store._db.executemany("INSERT INTO usage_daily VALUES(?,?,?,1,0,80,20,5)", [
+            ((today - timedelta(days=i)).isoformat(), provider, lane)
+            for i in range(-1, 91) for provider in ('Antigravity', 'Codex') for lane in ('prompt', 'reply')
+        ])
+        store._db.commit()
+        history = bridge.usage_history(path)
+        self.assertEqual(len(history['days']), 90)
+        self.assertEqual(history['days'][0], dict(day=today.isoformat(), calls=4, tokens=380, cached=80, output=20))
+        self.assertEqual(history['days'][-1]['day'], (today - timedelta(days=89)).isoformat())
+        self.assertEqual(len(bridge.usage_report(path)['daily']), 360)
+
+    def test_contiguous_protected_fragments(self):
+        source = "Read ⟦S⟧app.py⟦E⟧ and ⟦B⟧\n⟦P⟧\nCheck ⟦S⟧⟦B⟧⟦E⟧"
+        with patch("translate.cli", return_value="بخوان ZXQ1QXZ و ZXQ2QXZ\nZXQ3QXZ\nبررسی کن ZXQ4QXZ") as cli:
+            result = translate("Antigravity", "fa", source)
+            self.assertEqual(result, "بخوان ⟦S⟧app.py⟦E⟧ و ⟦B⟧\n⟦P⟧\nبررسی کن ⟦S⟧⟦B⟧⟦E⟧")
+            self.assertNotIn("app.py", cli.call_args.args[1])
+            cli.return_value = "بخوان ZXQ1QXZ ZXQ3QXZ ZXQ2QXZ ZXQ4QXZ"
+            with self.assertRaisesRegex(ValueError, "tokens"):
+                translate("Antigravity", "fa", source)
+
+    def test_identical_simultaneous_drafts(self):
+        store = bridge.Store(tr_mod.PRIVATE / 'drafts.db')
+        self.addCleanup(store.close)
+        started, release = bridge.threading.Event(), bridge.threading.Event()
+        def delayed(*args, **kwargs):
+            started.set()
+            self.assertTrue(release.wait(3))
+            return "Check this", {"input_tokens": 2}
+        with patch.object(bridge, "_store", store), patch.object(bridge, "translate_meta", side_effect=delayed) as tm:
+            with ThreadPoolExecutor(2) as pool:
+                first = pool.submit(bridge.translate_cached, "Antigravity", "en", "بررسی کن")
+                self.assertTrue(started.wait(3))
+                second = pool.submit(bridge.translate_cached, "Antigravity", "en", "بررسی کن")
+                release.set()
+                self.assertEqual([first.result(), second.result()], ["Check this"] * 2)
+            tm.assert_called_once()
+            self.assertEqual(len(bridge._prompt_locks), 0)
+
     def test_failed_block_does_not_replay_siblings(self):
         store = bridge.Store(tr_mod.PRIVATE / 'batch.db')
         self.addCleanup(store.close)
@@ -451,16 +500,16 @@ class Chat(unittest.TestCase):
             page.evaluate("""() => {
               window.calls = []
               window.translateText = raw => calls.push(JSON.parse(raw))
-              for (const word of ['Alpha','Beta','Beta','Gamma']) {
+              for (const word of ['Alpha','Beta','Beta','Gamma','Delta','Epsilon','Zeta','Eta']) {
                 document.querySelector('main').insertAdjacentHTML('beforeend',
                   '<div data-message-role="assistant"><div class="chat-markdown"><p>'+word+'</p></div></div>')
               }
             }""")
             page.evaluate('models=>(' + script + ')("t3code", models, {appState:{on:true,provider:"Codex"}})', MODELS)
             page.locator('#show').click()
-            self.assertEqual(page.evaluate("calls.map(c=>c[3])"), ["Alpha\n⟦P⟧\nBeta\n⟦P⟧\nGamma"])
-            page.evaluate("chatResult(calls[0][0], 'اول⟦P⟧دوم⟦P⟧سوم', '')")
-            self.assertEqual(page.locator('[data-chat-fa]').all_inner_texts(), ['اول', 'دوم', 'دوم', 'سوم'])
+            self.assertEqual(page.evaluate("calls.map(c=>c[3])"), ['\n⟦P⟧\n'.join('Alpha Beta Gamma Delta Epsilon Zeta Eta'.split())])
+            page.evaluate("chatResult(calls[0][0], 'اول⟦P⟧دوم⟦P⟧سوم⟦P⟧چهارم⟦P⟧پنجم⟦P⟧ششم⟦P⟧هفتم', '')")
+            self.assertEqual(page.locator('[data-chat-fa]').all_inner_texts(), 'اول دوم دوم سوم چهارم پنجم ششم هفتم'.split())
             self.assertEqual(page.evaluate('calls.length'), 1)
             browser.close()
 
@@ -723,6 +772,45 @@ class Chat(unittest.TestCase):
                         self.assertEqual(page.locator('[data-chat-fa]').count(), 0)
                     self.assertEqual(page.evaluate('calls.length'), count)
                     page.close()
+            browser.close()
+
+    def test_usage_panel(self):
+        script = re.sub(r"mode\s*:\s*'closed'", "mode:'open'", Path('chat.js').read_text(encoding="utf8"))
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            page = browser.new_page(viewport={"width": 390, "height": 720})
+            page.set_default_timeout(3000)
+            page.set_content('<form data-chat-composer-form><div data-testid="composer-editor" contenteditable="true"></div></form>')
+            page.evaluate("""() => {
+              window.requests = []
+              window.chatStore = raw => {
+                const m = JSON.parse(raw)
+                if (m.type === 'usage') requests.push(m.id)
+              }
+            }""")
+            page.evaluate('models=>(' + script + ')("t3code", models)', MODELS)
+            page.locator('#settings').click()
+            page.locator('#mod-agy').fill('unsaved-model')
+            page.locator('#usage-open').click()
+            self.assertTrue(page.locator('#usage-refresh').is_disabled())
+            sample = dict(ok=True, today='2026-12-23', days=[
+                dict(day=d, tokens=100, cached=40, output=20, calls=1)
+                for d in ['2026-12-23', '2026-12-21', '2026-12-01', '2026-10-01']])
+            page.evaluate('data=>chatStoreResult([requests.at(-1), data])', sample)
+            self.assertEqual(page.locator('#usage-summary bdi').all_inner_texts(), ['200', '50%', '2'])
+            self.assertEqual(page.locator('#usage-plot g line').count(), 0)
+            page.locator('#usage-day').press('ArrowLeft')
+            self.assertIn('No data', page.locator('#usage-day').get_attribute('aria-valuetext'))
+            for days, total in [(30, '300'), (90, '400'), (7, '200')]:
+                page.locator(f'[data-days="{days}"]').click()
+                self.assertEqual(page.locator('#usage-summary bdi').first.inner_text(), total)
+            self.assertEqual(page.evaluate("requests.length"), 1)
+            for data, msg in [({**sample, 'days': []}, 'No translation'), ({'ok': False}, 'unavailable')]:
+                page.locator('#usage-refresh').click()
+                page.evaluate('data=>chatStoreResult([requests.at(-1), data])', data)
+                self.assertIn(msg, page.locator('#usage-status').inner_text())
+            page.locator('#usage-open').click()
+            self.assertEqual(page.locator('#mod-agy').input_value(), 'unsaved-model')
             browser.close()
 
     def test_settings_popup_and_languages(self):

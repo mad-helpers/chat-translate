@@ -8,6 +8,7 @@ import sqlite3
 import sys
 import threading
 import time
+import weakref
 from contextlib import nullcontext
 from html.parser import HTMLParser
 from pathlib import Path
@@ -79,7 +80,9 @@ def usage_report(path: Path) -> dict:
     try:
         for key, query in (
             ("lifetime", "SELECT provider, calls, cache_hits, input_tokens, cached_tokens, output_tokens FROM usage ORDER BY provider"),
-            ("daily", "SELECT * FROM usage_daily ORDER BY day DESC, provider, lane LIMIT 100"),
+            ("daily", """SELECT * FROM usage_daily
+                         WHERE day BETWEEN date('now','localtime','-89 days') AND date('now','localtime')
+                         ORDER BY day DESC, provider, lane"""),
         ):
             if key == "daily" and not con.execute("SELECT 1 FROM sqlite_master WHERE name='usage_daily'").fetchone():
                 continue
@@ -89,6 +92,19 @@ def usage_report(path: Path) -> dict:
         return report
     finally:
         con.close()
+
+
+def usage_history(path: Path) -> dict:
+    """Only send local calendar totals to the panel, including returned retries."""
+    days = {}
+    for row in usage_report(path)["daily"]:
+        day = row["day"]
+        counts = days.setdefault(day, dict(day=day, calls=0, tokens=0, cached=0, output=0))
+        counts["calls"] += row["calls"]
+        counts["tokens"] += row["total_input"] + row["output_tokens"]
+        counts["cached"] += row["cached_tokens"]
+        counts["output"] += row["output_tokens"]
+    return {"ok": True, "today": time.strftime("%Y-%m-%d"), "days": list(days.values())}
 
 
 class Store:
@@ -281,6 +297,7 @@ class Store:
 
 _store = None
 _store_lock = threading.Lock()
+_prompt_locks = weakref.WeakValueDictionary()
 MARK_RE = re.compile(r"⟦[SEB]⟧")
 ALL_MARK_RE = re.compile(r"⟦[PSEB]⟧")
 EN_WORD_RE = re.compile(r"[a-z]{2,}", re.I)
@@ -616,13 +633,19 @@ def translate_cached(provider: str, lang: str, body: str, cancel: threading.Even
             cached.update(zip(missing, _translate_reply_batch(provider, lang, missing, cancel)))
         return "\n⟦P⟧\n".join(cached[p] for p in parts)
 
-    hit = st.get(lang, body)
-    if hit is not None:
-        st.record_usage(provider, {}, 0, 0, cache_hits=1)
-        return hit
-    translated = _translate_measured(provider, lang, body)
-    st.put_pairs(lang, [(body, translated)], provider)
-    return translated
+    # Both windows can submit the same draft before the first result reaches SQLite.
+    with _store_lock:
+        guard = _prompt_locks.setdefault((provider, body), threading.Lock())
+    with guard:
+        hit = st.get(lang, body)
+        if hit is not None:
+            st.record_usage(provider, {}, 0, 0, cache_hits=1)
+            return hit
+        if cancel is not None and cancel.is_set():
+            raise ValueError("timeout")
+        translated = _translate_measured(provider, lang, body)
+        st.put_pairs(lang, [(body, translated)], provider)
+        return translated
 
 
 async def _pretranslate_messages(messages, entry, provider, lang, cancel, can_run):
@@ -820,6 +843,9 @@ async def serve(url, app):
                                 oldest = min(watched, key=lambda k: watched[k]["expires"])
                                 watched.pop(oldest, None)
                             watched[tid] = {"expires": now + 900, "wm": wm, "seen": seen}
+                elif kind == "usage" and type(req_id) is int:
+                    summary = await asyncio.to_thread(usage_history, PRIVATE / "cache.db")
+                    await send("Runtime.evaluate", expression="globalThis.chatStoreResult?.(" + json.dumps([req_id, summary]) + ")", contextId=ctx)
                 elif kind == "lookup":
                     direction = sanitize_lang(msg.get("dir", "fa"))
                     sources = msg.get("sources") or []

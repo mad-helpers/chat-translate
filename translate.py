@@ -804,8 +804,16 @@ def translate_meta(provider, lang, text, retries: int = 2, on_rejected=None):
                 parts[i] = value.strip()
             return sep.join(parts), dict(usage, chars_in=len(source), chars_out=len(translated))
     saved = []
+    last_end = -1
 
     def mask(match):
+        nonlocal last_end
+        # Contiguous protected fragments have no prose between them. Keep paragraph anchors independent.
+        adjacent = match.start() == last_end
+        last_end = -1 if match[0] == "⟦P⟧" else match.end()
+        if adjacent and last_end != -1:
+            saved[-1] += match[0]
+            return ""
         saved.append(match[0])
         return f"ZXQ{len(saved)}QXZ"
 

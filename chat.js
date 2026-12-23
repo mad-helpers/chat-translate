@@ -59,6 +59,11 @@
       remove: 'Remove', saveBtn: 'Save settings', testBtn: 'Test active provider',
       savedOk: 'Settings saved', testing: 'Testing…', testOk: 'Connected',
       cacheInfo: 'Cached blocks', providerAria: 'Translation provider', modeAria: 'Reply translation mode',
+      usage: 'Usage', days: 'days', refresh: 'Refresh usage', day: 'Inspect day', loading: 'Loading usage…',
+      empty: 'No translation calls recorded in this period.', unavailable: 'Usage unavailable. Try refreshing.',
+      tokens: 'Total tokens', cached: 'Cached input', output: 'Output', fresh: 'Uncached input',
+      calls: 'Calls', share: 'Input from cache', gap: 'No data',
+      usageNote: 'Both apps · All providers. Gaps mean no reported tokens. Cache share shows how much input the provider reused. Quota savings depend on your plan.',
     },
     zh: {
       dir: 'ltr', on: '翻译已开', off: '翻译已关',
@@ -97,6 +102,11 @@
       remove: '删除', saveBtn: '保存设置', testBtn: '测试当前服务商',
       savedOk: '设置已保存', testing: '测试中…', testOk: '连接成功',
       cacheInfo: '已缓存段落', providerAria: '翻译服务商', modeAria: '回复翻译模式',
+      usage: '用量', days: '天', refresh: '刷新用量', day: '查看单日用量', loading: '正在加载用量…',
+      empty: '此期间没有翻译调用记录。', unavailable: '无法获取用量，请刷新重试。',
+      tokens: '总词元数', cached: '缓存输入', output: '输出', fresh: '未缓存输入',
+      calls: '调用次数', share: '输入缓存占比', gap: '无数据',
+      usageNote: '汇总两个应用及所有服务商。空白表示无记录。缓存占比表示输入复用率，不能直接换算为订阅额度节省量。',
     },
     fa: {
       dir: 'rtl', on: 'ترجمه روشن', off: 'ترجمه خاموش',
@@ -135,6 +145,11 @@
       remove: 'حذف', saveBtn: 'ذخیرهٔ تنظیمات', testBtn: 'تست سرویس فعال',
       savedOk: 'تنظیمات ذخیره شد', testing: 'در حال تست…', testOk: 'متصل شد',
       cacheInfo: 'بخش‌های ذخیره‌شده', providerAria: 'سرویس ترجمه', modeAria: 'حالت ترجمهٔ پاسخ',
+      usage: 'مصرف', days: 'روز', refresh: 'به‌روزرسانی مصرف', day: 'بررسی روز', loading: 'در حال دریافت آمار…',
+      empty: 'در این بازه درخواستی برای ترجمه ثبت نشده است.', unavailable: 'آمار در دسترس نیست. دوباره تلاش کنید.',
+      tokens: 'کل توکن‌ها', cached: 'ورودی از کش', output: 'خروجی', fresh: 'ورودی بدون کش',
+      calls: 'درخواست‌ها', share: 'سهم کش از ورودی', gap: 'بدون داده',
+      usageNote: 'مجموع هر دو برنامه و همهٔ سرویس‌ها. جاهای خالی یعنی آماری ثبت نشده. سهم کش میزان استفادهٔ دوباره از ورودی را نشان می‌دهد و معادل صرفه‌جویی در سهمیه نیست.',
     },
     es: {
       dir: 'ltr', on: 'Traducción activa', off: 'Traducción inactiva',
@@ -173,6 +188,11 @@
       remove: 'Quitar', saveBtn: 'Guardar ajustes', testBtn: 'Probar proveedor activo',
       savedOk: 'Ajustes guardados', testing: 'Probando…', testOk: 'Conectado',
       cacheInfo: 'Bloques en caché', providerAria: 'Proveedor de traducción', modeAria: 'Modo de traducción',
+      usage: 'Uso', days: 'días', refresh: 'Actualizar uso', day: 'Consultar día', loading: 'Cargando datos…',
+      empty: 'No se registraron llamadas de traducción en este período.', unavailable: 'Datos no disponibles. Vuelve a actualizar.',
+      tokens: 'Tokens totales', cached: 'Entrada en caché', output: 'Salida', fresh: 'Entrada sin caché',
+      calls: 'Llamadas', share: 'Entrada reutilizada', gap: 'Sin datos',
+      usageNote: 'Ambas aplicaciones y todos los proveedores. Los huecos indican días sin datos. La reutilización de entrada no equivale al ahorro de cuota.',
     },
   }
 
@@ -315,7 +335,31 @@
     .backdrop{position:fixed;inset:0;background:rgba(6,10,15,.62);display:flex;align-items:center;justify-content:center;padding:16px;pointer-events:auto}
     .dialog{width:min(540px,100%);max-height:min(84vh,680px);display:flex;flex-direction:column;background:${theme.barBg};color:${theme.fg};border:1px solid ${theme.ctrlBorder};border-radius:14px;box-shadow:0 20px 56px rgba(0,0,0,.55);font:400 13px/1.5 Vazirmatn,system-ui,-apple-system,Segoe UI,Tahoma,sans-serif;letter-spacing:0;overflow:hidden}
     .dlg-head{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid ${theme.barBorder}}
-    .dlg-head h2{margin:0;font-size:15px;font-weight:600}
+    .dlg-head h2{margin:0;margin-inline-end:auto;font-size:15px;font-weight:600}
+    #usage-open{margin-inline:8px;font-size:12px}
+    #usage-open svg{color:${theme.onBg}}
+    #usage{gap:14px;font-variant-numeric:tabular-nums}
+    #usage .row{justify-content:space-between}
+    #usage .seg button[aria-pressed=true]{color:${theme.onFg};background:${theme.onBg};border-color:${theme.onBg}}
+    #usage-summary,#usage-breakdown{display:grid;grid-template-columns:1.35fr 1fr .7fr;gap:8px}
+    #usage-summary>div,#usage-breakdown>div{display:grid;grid-row:span 2;grid-template-rows:subgrid;row-gap:0}
+    #usage-breakdown{border-block:1px solid ${theme.barBorder};padding:12px 0}
+    #usage small,#usage-note,#usage-status{font-size:12px;color:${theme.muted}}
+    #usage-summary bdi,#usage-breakdown bdi{display:block;font-weight:550;font-size:15px}
+    #usage-summary bdi{font-size:clamp(17px,4.6vw,24px)}
+    #usage-summary>div:nth-child(2) bdi{color:${theme.onBg}}
+    #usage-data{display:grid;gap:14px}
+    #usage-chart{position:relative;direction:ltr;margin:4px 8px 0 52px}
+    #usage-plot{display:block;width:100%;height:146px;overflow:visible}
+    #usage-day{position:absolute;inset:0;width:100%;height:146px;margin:0;cursor:crosshair;opacity:0}
+    #usage-chart:has(:focus-visible){outline:2px solid ${theme.focus};outline-offset:5px}
+    #usage-axis{display:flex;justify-content:space-between;margin-top:8px;font-size:11px;color:${theme.muted}}
+    #usage-detail{background:${theme.ctrlBg};border-radius:${theme.ctrlRadius};padding:8px 10px;font-size:12px}
+    #usage-detail span{display:inline-flex;gap:5px;align-items:center}
+    #usage-detail span::before{content:'';width:14px;border-top:2px solid ${theme.onBg}}
+    #usage-detail span:last-child::before{border-top:2px dashed #b6baff}
+    #usage-status{padding:38px 0;text-align:center}
+    @media(max-width:470px){#usage-summary,#usage-breakdown{grid-template-columns:1.23fr 1.1fr .8fr}#usage-breakdown bdi{font-size:13px}#usage .seg button{padding-inline:6px}}
     .dlg-body{padding:14px 16px;overflow-y:auto;display:flex;flex-direction:column;gap:16px}
     .group{display:flex;flex-direction:column;gap:8px}
     .group-title{font-size:12px;font-weight:600;color:${theme.muted};margin:0}
@@ -347,9 +391,28 @@
     <div id="dialog" class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title" lang="en" dir="ltr">
       <div class="dlg-head">
         <h2 id="dlg-title"></h2>
+        <button id="usage-open" type="button" aria-controls="usage"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2v12h12M5 10l3-4 3 2 3-5"/></svg><span></span></button>
         <button id="dlg-close" class="icon-btn" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
       </div>
-      <div class="dlg-body">
+      <div class="dlg-body" id="usage" hidden>
+        <div class="row">
+          <div class="seg" id="usage-period"><button type="button" data-days="7"></button><button type="button" data-days="30"></button><button type="button" data-days="90"></button></div>
+          <button type="button" class="icon-btn" id="usage-refresh"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 6A5.7 5.7 0 1 0 13 11M13.5 2v4h-4"/></svg></button>
+        </div>
+        <div id="usage-status" role="status"></div>
+        <div id="usage-data" hidden>
+          <div id="usage-summary"></div>
+          <div id="usage-chart">
+            <svg id="usage-plot" aria-hidden="true"></svg>
+            <input id="usage-day" type="range" min="0" step="1">
+            <div id="usage-axis" aria-hidden="true"></div>
+          </div>
+          <div id="usage-detail" class="row"><time></time><span></span><span></span></div>
+          <div id="usage-breakdown"></div>
+          <small id="usage-note"></small>
+        </div>
+      </div>
+      <div class="dlg-body" id="settings-body">
         <div class="group">
           <h3 id="sec-lang" class="group-title"></h3>
           <div class="field"><label id="lbl-ui-lang"></label>
@@ -827,7 +890,7 @@
     restore.setAttribute('aria-label', tr('restoreBtn'))
     settingsBtn.title = tr('settings')
     settingsBtn.setAttribute('aria-label', tr('settings'))
-    $('#dlg-title').textContent = tr('settingsTitle')
+    usageView(false)
     dlgClose.title = tr('close')
     dlgClose.setAttribute('aria-label', tr('close'))
     $('#sec-lang').textContent = tr('secLang')
@@ -878,6 +941,128 @@
     renderCustomList()
   }
 
+  const usagePanel = $('#usage'), usageButton = $('#usage-open'), refresh = $('#usage-refresh')
+  const scrub = $('#usage-day'), plot = $('#usage-plot'), usageStatus = $('#usage-status')
+  let historyData, period = 7, usageRequest = 0
+
+  function usageView(open) {
+    usagePanel.hidden = !open
+    $('#settings-body').hidden = $('.dlg-foot').hidden = open
+    $('#dlg-title').textContent = tr(open ? 'usage' : 'settingsTitle')
+    $('#usage-open span').textContent = tr(open ? 'settings' : 'usage')
+    $('#usage-open svg').style.display = open ? 'none' : ''
+    usageButton.setAttribute('aria-expanded', String(open))
+    usageRequest++
+    if (open) loadUsage()
+  }
+
+  async function loadUsage() {
+    const request = ++usageRequest
+    historyData = null
+    refresh.disabled = true
+    refresh.title = tr('refresh')
+    refresh.setAttribute('aria-label', refresh.title)
+    scrub.setAttribute('aria-label', tr('day'))
+    $('#usage-note').textContent = tr('usageNote')
+    usageStatus.textContent = tr('loading')
+    drawUsage()
+    const result = await callStore({type: 'usage'}, 5000)
+    if (request !== usageRequest) return
+    refresh.disabled = false
+    if (result.ok && Array.isArray(result.days)) historyData = result
+    else usageStatus.textContent = tr('unavailable')
+    drawUsage()
+  }
+
+  function drawUsage() {
+    const locale = uiLang === 'fa' ? 'fa-IR' : uiLang
+    const number = new Intl.NumberFormat(locale).format
+    for (const button of $('#usage-period').children) {
+      button.textContent = number(+button.dataset.days) + ' ' + tr('days')
+      button.setAttribute('aria-pressed', String(+button.dataset.days === period))
+    }
+    const rows = new Map(historyData?.days.map(d => [d.day, d]))
+    const end = historyData && Date.parse(historyData.today + 'T12:00Z')
+    const days = historyData ? Array.from({length: period}, (_, i) => {
+      const date = new Date(end - (period - 1 - i) * 86400000)
+      return {date, row: rows.get(date.toISOString().slice(0, 10))}
+    }) : []
+    const last = days.findLastIndex(d => d.row)
+    $('#usage-data').hidden = last < 0
+    usageStatus.hidden = last >= 0
+    if (last < 0) {
+      if (historyData) usageStatus.textContent = tr('empty')
+      return
+    }
+    // The bridge already chose the local date. Keep the calendar day stable across time zones.
+    const dateFormat = new Intl.DateTimeFormat(locale, {month:'short', day:'numeric', timeZone:'UTC'}).format
+    const sum = key => days.reduce((n, d) => n + (d.row?.[key] || 0), 0)
+    const tokens = sum('tokens'), input = tokens - sum('output'), cached = sum('cached')
+    const count = n => tokens ? number(n) : '—'
+    const share = input ? (cached / input).toLocaleString(locale, {style:'percent', maximumFractionDigits:1}) : '—'
+    const metric = (label, value) => '<div><small>' + tr(label) + '</small><bdi>' + value + '</bdi></div>'
+    $('#usage-summary').innerHTML = metric('tokens', count(tokens)) + metric('share', share) + metric('calls', number(sum('calls')))
+    $('#usage-breakdown').innerHTML = metric('fresh', count(input - cached)) + metric('cached', count(cached)) + metric('output', count(sum('output')))
+
+    const peak = Math.max(3, ...days.map(d => d.row?.tokens || 0))
+    const step = 10 ** Math.floor(Math.log10(peak / 3))
+    const max = 3 * step * Math.ceil(peak / (3 * step))
+    const compact = new Intl.NumberFormat(locale, {notation:'compact', maximumFractionDigits:1}).format
+    const x = i => (100 * i / (period - 1)) + '%'
+    const y = n => 140 - 134 * n / max
+    let svg = ''
+    for (let i = 0; i <= 3; i++) {
+      const level = max * i / 3
+      svg += `<line x2="100%" y1="${y(level)}" y2="${y(level)}" stroke="${theme.barBorder}"/>
+        <text x="-8" y="${y(level) + 4}" fill="${theme.muted}" text-anchor="end" font-size="11">${compact(level)}</text>`
+    }
+    svg += `<line id="day-cursor" y1="0" y2="146" stroke="${theme.muted}" stroke-dasharray="2 4"/>`
+    for (const [key, color] of [['tokens', theme.onBg], ['cached', '#b6baff']]) {
+      svg += `<g stroke="${color}" stroke-width="2" fill="${color}">`
+      days.forEach(({row}, i) => {
+        if (!row?.tokens) return
+        const prev = days[i - 1]?.row
+        if (prev?.tokens) svg += `<line x1="${x(i-1)}" y1="${y(prev[key])}" x2="${x(i)}" y2="${y(row[key])}" ${key === 'cached' ? 'stroke-dasharray="4 3"' : ''}/>`
+        if (period === 7 || !prev?.tokens || !days[i+1]?.row?.tokens) svg += `<circle cx="${x(i)}" cy="${y(row[key])}" r="2"/>`
+      })
+      svg += `<circle id="point-${key}" fill="${theme.barBg}" r="4"/></g>`
+    }
+    plot.innerHTML = svg
+    $('#usage-axis').innerHTML = [0, Math.floor((period-1)/2), period-1].map(i => '<bdi>' + dateFormat(days[i].date) + '</bdi>').join('')
+    scrub.max = period - 1
+    scrub.value = last
+    scrub.oninput = () => {
+      const i = +scrub.value, {date} = days[i]
+      const row = days[i].row?.tokens ? days[i].row : null
+      const cursor = $('#day-cursor')
+      cursor.setAttribute('x1', x(i))
+      cursor.setAttribute('x2', x(i))
+      $('#usage-detail time').textContent = dateFormat(date) + (row ? '' : ' · ' + tr('gap'))
+      for (const key of ['tokens', 'cached']) {
+        const point = $('#point-' + key)
+        point.style.display = row ? '' : 'none'
+        point.setAttribute('cx', x(i))
+        point.setAttribute('cy', y(row?.[key] || 0))
+        const label = $(key === 'tokens' ? '#usage-detail span' : '#usage-detail span:last-child')
+        label.textContent = tr(key) + ' ' + (row ? number(row[key]) : '—')
+      }
+      scrub.setAttribute('aria-valuetext', [...$('#usage-detail').children].map(el => el.textContent).join(', '))
+    }
+    scrub.oninput()
+  }
+
+  scrub.onpointermove = e => {
+    if (e.pointerType === 'mouse') {
+      scrub.value = Math.round(e.offsetX / scrub.clientWidth * (period - 1))
+      scrub.oninput()
+    }
+  }
+  for (const button of $('#usage-period').children) {
+    button.onclick = () => { period = +button.dataset.days; drawUsage() }
+  }
+  usageButton.onclick = () => usageView(usagePanel.hidden)
+  refresh.onclick = loadUsage
+
   function openSettings() {
     for (const close of menus) close()
     if (!modalHost.isConnected) document.body?.append(modalHost)
@@ -902,6 +1087,7 @@
   function closeSettings() {
     if (backdrop.hidden) return
     backdrop.hidden = true
+    usageView(false)
     keyOr.value = keyNv.value = cKey.value = ''
     draftCustom = []
     settingsBtn.focus()
@@ -925,6 +1111,7 @@
       }
       if (ev === 'keydown' && e.key === 'Tab') {
         const focusables = [...dialog.querySelectorAll('button:not([hidden]):not(:disabled),input:not([hidden]):not(:disabled)')]
+          .filter(el => el.getClientRects().length)
         if (focusables.length) {
           const idx = focusables.indexOf(modalUi.activeElement)
           if (e.shiftKey && (idx <= 0)) { e.preventDefault(); focusables.at(-1).focus() }
@@ -1656,6 +1843,7 @@
     }
   }
 
+  const maxBatch = 16, maxBatchChars = 4500
   async function fillRows(batchRows) {
     const langNow = targetLang
     const local = new Map()
@@ -1685,7 +1873,7 @@
     while (missing.length && batchRows.some(r => rows.get(r.node) === r)) {
       const batch = [missing.shift()]
       let length = batch[0].length
-      while (missing.length && length + missing[0].length + 5 <= 4500 && batch.length < 16) {
+      while (missing.length && length + missing[0].length + 5 <= maxBatchChars && batch.length < maxBatch) {
         length += missing[0].length + 5
         batch.push(missing.shift())
       }
@@ -1723,14 +1911,11 @@
     const primary = candidates.find(r => r.manual) || candidates.findLast(r => r.final) || candidates[0]
     const batchRows = [primary]
     let totalLen = primary.text.length
-    if (totalLen < 3800) {
-      for (const c of candidates) {
-        if (c === primary || c.manual !== primary.manual) continue
-        if (totalLen + c.text.length + 5 <= 4500 && batchRows.length < 6) {
-          batchRows.push(c)
-          totalLen += c.text.length + 5
-        }
-      }
+    for (const c of candidates) {
+      if (batchRows.length >= maxBatch || totalLen + 5 >= maxBatchChars) break
+      if (c === primary || c.manual !== primary.manual || totalLen + c.text.length + 5 > maxBatchChars) continue
+      batchRows.push(c)
+      totalLen += c.text.length + 5
     }
     const myEpoch = generation
     const snapshots = batchRows.map(r => ({row: r, node: r.node, text: r.text}))
