@@ -837,6 +837,35 @@ class Chat(unittest.TestCase):
                     page.evaluate("complete('اولین پاسخ توی گفتگوی جدید')")
                     calls_before_switch = page.evaluate('calls.length')
 
+                    # Brand-new thread -> send prompt -> switch away BEFORE first reply arrives -> replies arrive -> switch back -> MUST auto-translate!
+                    page.evaluate("""app => {
+                      if (app === 't3code') location.hash = '#/proj/empty-sent'
+                      else history.replaceState(null, '', '/c/empty-sent')
+                      document.querySelector('main').replaceChildren()
+                      advance()
+                    }""", app)
+                    edit_q.fill('Check about page')
+                    edit_q.press('Enter')
+                    page.evaluate("""app => {
+                      if (app === 't3code') location.hash = '#/proj/other'
+                      else history.replaceState(null, '', '/c/other')
+                      document.querySelector('main').replaceChildren()
+                      advance()
+                      if (app === 't3code') location.hash = '#/proj/empty-sent'
+                      else history.replaceState(null, '', '/c/empty-sent')
+                      document.querySelector('main').replaceChildren()
+                      add(811, 'Inspecting live About page')
+                      add(812, 'Using local tools for checks', true)
+                      advance()
+                    }""", app)
+                    self.assertEqual(page.evaluate('calls.length'), calls_before_switch + 1)
+                    self.assertEqual(
+                        set(page.evaluate('calls.at(-1)[3]').split('\n⟦P⟧\n')),
+                        {'Inspecting live About page', 'Using local tools for checks'},
+                    )
+                    page.evaluate(r"complete('بررسی صفحه درباره ما\n⟦P⟧\nاستفاده از ابزارهای محلی')")
+                    calls_before_switch = page.evaluate('calls.length')
+
                     page.evaluate("""app => {
                       if (app === 't3code') location.hash = '#/proj/chat-a'
                       else history.replaceState(null, '', '/c/chat-a')

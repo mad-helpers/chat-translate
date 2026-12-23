@@ -2502,6 +2502,7 @@
     const anchor = keys.indexOf(tail)
     const lastSeenIdx = keys.findLastIndex(k => seenIds.has(k))
     const refAnchor = Math.max(anchor, lastSeenIdx)
+    const hadNoSeen = seenIds.size === 0
     let dirty = false, sawNew = false, lastRenderedId = null, renderedCount = 0
     for (const row of rows.values()) {
       if (!active.has(row.node)) { forget(row); dirty = true }
@@ -2552,12 +2553,12 @@
       lastRenderedId = id
       renderedCount++
       const old = remembered.get(id)
-      const unseenOnKnown = baseline && knownThread && refAnchor >= 0 && i > refAnchor && !seenIds.has(id)
+      const unseenOnKnown = baseline && knownThread && (refAnchor >= 0 ? i > refAnchor : hadNoSeen) && !seenIds.has(id)
       const fresh = unseenOnKnown || (!baseline && (wasEmpty || !!prev || (old ? old !== message.text :
         (refAnchor >= 0 ? i > refAnchor : seenIds.size === 0 && i === nodes.length - 1))))
       const row = addRow(message, fresh, id)
       row.final = t3 ? node.classList.contains('pb-4') : i === nodes.length - 1
-      if (unseenOnKnown && row.final) row.changed = 0
+      if (unseenOnKnown && (row.final || i < nodes.length - 1)) row.changed = 0
       if (remembered.size >= 300) remembered.delete(remembered.keys().next().value)
       remembered.set(id, message.text)
       // Only record/refresh IDs at or below refAnchor (or first-time baseline) so old history never evicts newest IDs.
@@ -2600,7 +2601,7 @@
       const prevThread = thread
       const fromDraftToNew = threadChanged && isDraftRoute(thread) && !isDraftRoute(next) && (Date.now() - lastSendAt < 15000)
       if (threadChanged) {
-        if (isChatThread(prevThread) && !isDraftRoute(prevThread)) {
+        if (isChatThread(prevThread) && !isDraftRoute(prevThread) && (seenIds.size > 0 || !baseline)) {
           saveView(prevThread)
           if (on && mode.value !== 'manual') postStore({type: 'watch', thread: prevThread})
         }
