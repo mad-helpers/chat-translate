@@ -895,6 +895,13 @@ class Chat(unittest.TestCase):
                       advance()
                     }""", app)
                     self.assertEqual(page.evaluate('calls.length'), calls_before_switch)
+                    # Long virtualized thread where old seenIds scrolled out of DOM:
+                    # a single-chunk new reply below the visible tail MUST auto-translate and re-anchor seenIds!
+                    page.evaluate("add(950, 'Sending approved SMS now', true); advance()")
+                    self.assertEqual(page.evaluate('calls.length'), calls_before_switch + 1)
+                    self.assertEqual(page.evaluate('calls.at(-1)[3]'), 'Sending approved SMS now')
+                    page.evaluate("complete('در حال ارسال پیامک تاییدشده')")
+                    calls_before_switch = page.evaluate('calls.length')
                     # Restore known message 5 before full restart test below.
                     page.evaluate("document.querySelector('main').replaceChildren();add(5,'Done');advance()")
 

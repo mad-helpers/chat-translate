@@ -2451,6 +2451,10 @@
       if (!sending && value) {
         baseline = false
         lastSendAt = Date.now()
+        if (tail && !seenIds.has(tail)) {
+          seenIds.add(tail)
+          if (isChatThread(thread) && !isDraftRoute(thread)) saveView(thread)
+        }
         status.textContent = ''
         if (on && mode.value !== 'manual' && isChatThread(thread) && !isDraftRoute(thread)) postStore({type: 'watch', thread})
       }
@@ -2458,7 +2462,15 @@
     }
     e.preventDefault()
     e.stopImmediatePropagation()
-    if (!sending && !e.repeat) { baseline = false; lastSendAt = Date.now(); send(el, button, {ctrlKey: e.ctrlKey, metaKey: e.metaKey}) }
+    if (!sending && !e.repeat) {
+      baseline = false
+      lastSendAt = Date.now()
+      if (tail && !seenIds.has(tail)) {
+        seenIds.add(tail)
+        if (isChatThread(thread) && !isDraftRoute(thread)) saveView(thread)
+      }
+      send(el, button, {ctrlKey: e.ctrlKey, metaKey: e.metaKey})
+    }
   }
   for (const event of ['keydown', 'click', 'submit']) window.addEventListener(event, intercept, options)
 
@@ -2563,8 +2575,8 @@
       if (unseenOnKnown && (row.final || i < nodes.length - 1)) row.changed = 0
       if (remembered.size >= 300) remembered.delete(remembered.keys().next().value)
       remembered.set(id, message.text)
-      // Only record/refresh IDs at or below refAnchor (or first-time baseline) so old history never evicts newest IDs.
-      if ((!knownThread && baseline) || (refAnchor >= 0 && i >= refAnchor) || seenIds.size === 0) {
+      // Only record/refresh IDs at or below refAnchor (or fresh / first-time baseline) so old history never evicts newest IDs.
+      if (fresh || (!knownThread && baseline) || (refAnchor >= 0 && i >= refAnchor) || seenIds.size === 0) {
         if (seenIds.has(id)) seenIds.delete(id)
         else sawNew = true
         seenIds.add(id)
@@ -2572,7 +2584,7 @@
       if (!restoreCached(row, message)) hydrateFromDisk(row, message)
       dirty = true
     })
-    if (lastRenderedId && ((!knownThread && baseline) || refAnchor >= 0 || seenIds.size === 0)) tail = lastRenderedId
+    if (lastRenderedId && (!tail || (!knownThread && baseline) || refAnchor >= 0 || seenIds.size === 0)) tail = lastRenderedId
     if (sawNew && keys.length && isChatThread(thread) && !isDraftRoute(thread)) saveView(thread)
     // Stay in baseline while empty (no rendered messages yet) or still hydrating chunks; clear after 900ms stable (or on user send).
     if (baseline && renderedCount > 0) {
