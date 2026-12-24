@@ -797,7 +797,7 @@
     ? !/^t3:#?\/(?:settings|usage)(?:\/|$|\?)/i.test(key)
     : !/^ag:\/(?:customizations|automations|settings|plugins)(?:\/|$)/i.test(key)
   const isDraftRoute = key => t3
-    ? /^t3:(?:#?\/?|#?\/new)$/i.test(key)
+    ? /^t3:(?:#?\/?|#?\/new|#?\/draft(?:\/.*)?)$/i.test(key)
     : /^ag:\/?$/i.test(key)
   let thread = threadKey()
   let running = null
@@ -2118,7 +2118,7 @@
     const queuedRows = [...rows.values()].filter(r =>
       r.state === 'queued' && r.node.isConnected &&
       !r.node.closest('[aria-busy=true],[data-streaming=true]') && !r.node.querySelector('[data-streaming=true]'))
-    const settleMs = r => (t3 && !r.final && !r.manual) ? 2200 : 650
+    const settleMs = r => (t3 && !r.final && !r.manual) ? 1100 : 650
     const candidates = queuedRows.filter(r => r.manual || now - r.changed >= settleMs(r))
     if (!candidates.length) {
       if (queuedRows.length && !settleTimer) {
@@ -2350,6 +2350,7 @@
       const addHint = replyEn.checked
       if (!translatedPrompt && !addHint) {
         status.textContent = ''
+        lastSendAt = Date.now()
         replay = true
         const submitBtn = (button?.isConnected && !button.disabled && activeBox.contains(button)) ? button : findSendButton(activeBox)
         if (submitBtn && !key?.ctrlKey && !key?.metaKey) submitBtn.click()
@@ -2398,6 +2399,7 @@
       if (!canSubmit()) { status.textContent = tr('notSent'); return }
       status.textContent = ''
       if (on && mode.value !== 'manual' && isChatThread(thread) && !isDraftRoute(thread)) postStore({type: 'watch', thread})
+      lastSendAt = Date.now()
       replay = true
       const submitBtn = (button?.isConnected && !button.disabled && activeBox.contains(button)) ? button : findSendButton(activeBox)
       if (submitBtn && !key?.ctrlKey && !key?.metaKey) submitBtn.click()
@@ -2555,7 +2557,7 @@
       const old = remembered.get(id)
       const unseenOnKnown = baseline && knownThread && (refAnchor >= 0 ? i > refAnchor : hadNoSeen) && !seenIds.has(id)
       const fresh = unseenOnKnown || (!baseline && (wasEmpty || !!prev || (old ? old !== message.text :
-        (refAnchor >= 0 ? i > refAnchor : seenIds.size === 0 && i === nodes.length - 1))))
+        (refAnchor >= 0 ? i > refAnchor : hadNoSeen))))
       const row = addRow(message, fresh, id)
       row.final = t3 ? node.classList.contains('pb-4') : i === nodes.length - 1
       if (unseenOnKnown && (row.final || i < nodes.length - 1)) row.changed = 0

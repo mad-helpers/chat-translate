@@ -816,9 +816,9 @@ class Chat(unittest.TestCase):
                     }""", app)
                     self.assertEqual(page.evaluate('calls.length'), calls_before_switch)
 
-                    # New Conversation ('/' or '#/') -> user sends prompt -> app redirects to new UUID -> first reply MUST auto-translate!
+                    # New Conversation ('#/draft/...' in T3 or '/' in Antigravity) -> user sends prompt -> redirect to new UUID -> multiple first replies MUST ALL auto-translate!
                     page.evaluate("""app => {
-                      if (app === 't3code') location.hash = '#/'
+                      if (app === 't3code') location.hash = '#/draft/temp-uuid-123'
                       else history.replaceState(null, '', '/')
                       document.querySelector('main').replaceChildren()
                       advance()
@@ -829,12 +829,16 @@ class Chat(unittest.TestCase):
                     page.evaluate("""app => {
                       if (app === 't3code') location.hash = '#/proj/brand-new'
                       else history.replaceState(null, '', '/c/brand-new')
-                      add(801, 'First reply on brand new thread', true)
+                      add(801, 'First reply on brand new thread')
+                      add(802, 'Second reply in same tick', true)
                       advance()
                     }""", app)
                     self.assertEqual(page.evaluate('calls.length'), calls_before_switch + 1)
-                    self.assertEqual(page.evaluate('calls.at(-1)[3]'), 'First reply on brand new thread')
-                    page.evaluate("complete('اولین پاسخ توی گفتگوی جدید')")
+                    self.assertEqual(
+                        set(page.evaluate('calls.at(-1)[3]').split('\n⟦P⟧\n')),
+                        {'First reply on brand new thread', 'Second reply in same tick'},
+                    )
+                    page.evaluate(r"complete('اولین پاسخ توی گفتگوی جدید\n⟦P⟧\nدومین پاسخ در همان لحظه')")
                     calls_before_switch = page.evaluate('calls.length')
 
                     # Brand-new thread -> send prompt -> switch away BEFORE first reply arrives -> replies arrive -> switch back -> MUST auto-translate!

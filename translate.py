@@ -487,7 +487,7 @@ def _active_agy_cred_stamp():
 class _AgyWorker:
     """Reuse a bounded stream-json session. Server-side prompt caching is not guaranteed."""
     MAX_TURNS = 12
-    IDLE_SECONDS = 600
+    IDLE_SECONDS = 1800
 
     def __init__(self):
         self._lock = threading.Lock()
@@ -533,7 +533,7 @@ class _AgyWorker:
         now = time.monotonic()
         # Extend only short, cache-heavy bursts without mixing prompts and replies.
         fresh, cached = self._last_input
-        warm = now - self._last_used < 120 and cached > fresh and fresh + cached <= 48000
+        warm = now - self._last_used < 300 and cached > fresh and fresh + cached <= 48000
         stale = (
             self._proc is None
             or self._proc.poll() is not None
