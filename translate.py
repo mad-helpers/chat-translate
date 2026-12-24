@@ -853,13 +853,14 @@ def _validate_result(result, body, lang, saved, orig_text):
     if not result or len(result) > len(body) * 5 + 100 or sorted(found_tokens) != sorted(expected_tokens):
         raise ValueError("tokens")
     # Allow natural word order within a paragraph, never move protected content into another one.
-    start = 0
-    for i, part in enumerate(saved):
-        if part != "⟦P⟧":
-            continue
-        if found_tokens[i] != expected_tokens[i] or sorted(found_tokens[start:i]) != sorted(expected_tokens[start:i]):
-            raise ValueError("tokens")
-        start = i + 1
+    if "⟦P⟧" in orig_text:
+        start = 0
+        for i, part in enumerate(saved):
+            if part != "⟦P⟧":
+                continue
+            if found_tokens[i] != expected_tokens[i] or sorted(found_tokens[start:i]) != sorted(expected_tokens[start:i]):
+                raise ValueError("tokens")
+            start = i + 1
     plain = TOKEN.sub("", result)
     if (lang == "fa" and not FA.search(plain)) or (lang == "zh" and not ZH.search(plain)):
         raise ValueError("language")
@@ -877,7 +878,44 @@ def _validate_result(result, body, lang, saved, orig_text):
     return restored
 
 
-def translate_meta(provider, lang, text, retries: int = 2, on_rejected=None):
+def _salvage_batch(result, body, lang, saved, orig_parts):
+    """When one block in a multi-block batch drops a placeholder, keep every block that passes full validation."""
+    sep_tokens = [f"ZXQ{i + 1}QXZ" for i, s in enumerate(saved) if s == "⟦P⟧"]
+    if len(sep_tokens) != len(orig_parts) - 1 or not sep_tokens:
+        return []
+    clean = result.strip()
+    fence = FENCE.match(clean)
+    if fence and not body.startswith("```"):
+        clean = fence.group(1).strip()
+    if clean.startswith('"') and clean.endswith('"'):
+        try:
+            unwrapped = json.loads(clean)
+            if isinstance(unwrapped, str):
+                clean = unwrapped
+        except ValueError:
+            pass
+    body_chunks, out_chunks = [], []
+    b_rem, o_rem = body, clean
+    for tok in sep_tokens:
+        if tok not in b_rem or o_rem.count(tok) != 1:
+            return []
+        b_head, b_rem = b_rem.split(tok, 1)
+        o_head, o_rem = o_rem.split(tok, 1)
+        body_chunks.append(b_head)
+        out_chunks.append(o_head)
+    body_chunks.append(b_rem)
+    out_chunks.append(o_rem)
+    good = []
+    for orig, b_chunk, o_chunk in zip(orig_parts, body_chunks, out_chunks):
+        try:
+            restored = _validate_result(o_chunk, b_chunk, lang, saved, orig)
+            good.append((orig, restored.strip()))
+        except ValueError:
+            pass
+    return good
+
+
+def translate_meta(provider, lang, text, retries: int = 2, on_rejected=None, on_partial=None):
     lang = sanitize_lang(lang)
     if not isinstance(text, str) or not 0 < len(text) <= 10000:
         raise ValueError("size")
@@ -925,7 +963,12 @@ def translate_meta(provider, lang, text, retries: int = 2, on_rejected=None):
             text_out, usage = raw if isinstance(raw, tuple) else (raw, {})
             try:
                 restored = _validate_result(text_out, body, lang, saved, text)
-            except ValueError:
+            except ValueError as err:
+                if on_partial and lang != "en" and sep in text and str(err) in ("tokens", "language"):
+                    good = _salvage_batch(text_out, body, lang, saved, text.split(sep))
+                    if good:
+                        on_partial(good, usage, len(text), len(text_out))
+                        raise ValueError("partial")
                 if on_rejected:
                     on_rejected(usage, len(text), len(text_out))
                 raise

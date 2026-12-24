@@ -516,6 +516,25 @@ class Chat(unittest.TestCase):
                     worker._ensure_locked("test", "fa")
             worker._proc = None
 
+    def test_batch_salvage_keeps_valid_blocks(self):
+        store = bridge.Store(tr_mod.PRIVATE / "salvage.db")
+        self.addCleanup(store.close)
+        usage = {"input_tokens": 80, "cached_tokens": 20, "output_tokens": 10}
+        batch_src = "First block\n⟦P⟧\nSecond block with `foo.py` ok\n⟦P⟧\nThird block"
+        with patch.object(bridge, "_store", store), patch("translate.cli") as cli:
+            cli.side_effect = [
+                ("اولین بلوک\nZXQ1QXZ\nدومین بلوک بدون توکن\nZXQ3QXZ\nسومین بلوک", usage),
+                ("دومین بلوک با ZXQ1QXZ سالم", usage),
+            ]
+            out = bridge.translate_cached("Antigravity", "fa", batch_src)
+            self.assertEqual(out, "اولین بلوک\n⟦P⟧\nدومین بلوک با `foo.py` سالم\n⟦P⟧\nسومین بلوک")
+            self.assertEqual(cli.call_count, 2)
+            self.assertNotIn("First block", cli.call_args_list[1].args[1])
+            self.assertNotIn("Third block", cli.call_args_list[1].args[1])
+            # Re-requesting the same batch hits SQLite with 0 additional calls.
+            self.assertEqual(bridge.translate_cached("Antigravity", "fa", batch_src), out)
+            self.assertEqual(cli.call_count, 2)
+
     def test_translation_spend(self):
         store = bridge.Store(tr_mod.PRIVATE / 'usage.db')
         self.addCleanup(store.close)

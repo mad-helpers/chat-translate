@@ -582,7 +582,7 @@ def _valid_fa_pair(src: str, dst: str) -> bool:
     return _valid_pair(src, dst, "fa")
 
 
-def _translate_measured(provider, lang, body, retries=2):
+def _translate_measured(provider, lang, body, retries=2, on_partial=None):
     store = get_store()
 
     lane = "prompt" if lang == "en" else "reply"
@@ -591,9 +591,10 @@ def _translate_measured(provider, lang, body, retries=2):
         store.record_usage(provider, usage, chars_in, chars_out, lane=lane, rejected=True)
 
     try:
-        translated, usage = translate_meta(provider, lang, body, retries=retries, on_rejected=record_rejection)
-    except Exception:
-        if provider == "Antigravity":
+        translated, usage = translate_meta(provider, lang, body, retries=retries,
+                                           on_rejected=record_rejection, on_partial=on_partial)
+    except Exception as err:
+        if provider == "Antigravity" and str(err) != "partial":
             store.exclude_interval()
         raise
     if not usage.get("skipped"):
@@ -613,12 +614,29 @@ def _translate_reply_batch(provider: str, lang: str, missing: list[str], cancel:
         if not remaining:
             raise ValueError("incomplete")
         remaining -= 1
+        salvaged = {}
+
+        def keep_partial(pairs, usage, chars_in, chars_out):
+            valid = [(s, v) for s, v in pairs if _valid_pair(s, v, lang)]
+            if valid:
+                get_store().record_usage(provider, usage, chars_in, chars_out, lane="reply")
+                get_store().put_pairs(lang, valid, provider)
+                salvaged.update(valid)
+
         try:
-            translated = _translate_measured(provider, lang, "\n⟦P⟧\n".join(parts), 2 if len(missing) == 1 else 1)
+            translated = _translate_measured(
+                provider, lang, "\n⟦P⟧\n".join(parts), 2 if len(missing) == 1 else 1,
+                on_partial=keep_partial if len(parts) > 1 else None,
+            )
             values = [v.strip() for v in translated.split("⟦P⟧")]
             if len(values) != len(parts):
                 raise ValueError("incomplete")
         except ValueError as err:
+            if str(err) == "partial" and salvaged:
+                bad = [src for src in parts if src not in salvaged]
+                if bad:
+                    salvaged.update(zip(bad, run(bad)))
+                return [salvaged[src] for src in parts]
             if remaining < 2 or len(parts) == 1 or str(err) not in ("incomplete", "tokens", "language", "sensitive"):
                 raise
             mid = len(parts) // 2
