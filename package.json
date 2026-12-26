@@ -1,0 +1,6 @@
+{
+  "name": "chattranslate-ui",
+  "private": true,
+  "scripts": { "build:glass": "node build-glass.mjs" },
+  "devDependencies": { "glisse": "1.0.2", "react": "19.3.1", "react-dom": "19.3.1" }
+}

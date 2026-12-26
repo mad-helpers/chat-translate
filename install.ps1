@@ -10,7 +10,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$appVersion = '1.1.1'
+$appVersion = '1.2.0'
 $repoArchiveUrl = 'https://github.com/mad-helpers/chat-translate/archive/refs/heads/main.zip'
 $runtimeFiles = @('launch.py', 'quota.py', 'bridge.py', 'translate.py', 'chat.js', 'uninstall.ps1')
 $requiredFiles = $runtimeFiles + @('requirements.txt')

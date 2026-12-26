@@ -1,6 +1,6 @@
-# ChatTranslate v1.1.0 benchmark notes
+# ChatTranslate v1.2.0 benchmark notes
 
-23 December 2026 · [View all nine charts (PDF)](ChatTranslate-Benchmarks.pdf)
+26 December 2026 · [View all nine charts (PDF)](ChatTranslate-Benchmarks.pdf)
 
 The nine images measure different parts of the translation workflow. A smaller text payload can still use more quota if the translator loads a large session. Read each percentage against its own baseline. No live provider requests were made for this review.
 
@@ -31,9 +31,11 @@ The [sample](data/examples.tsv) includes ten hand-written coding exchanges in si
 
 ## 03–04 · Antigravity
 
-One earlier live Gemini Helium Low trial recorded 0.04556% of a weekly allowance for direct Persian and 0.00554% for direct English. The previous translator alone used 0.01676%, the optimized translator used 0.00677% and a fully cached translation used zero additional quota. Adding the translation readings to the English reading gives the combined bars. The apparent advantage of about 0.033 percentage points falls inside the 0.037-point movement observed during separate idle checks. **The trial cannot establish a net quota saving.**
+One controlled Gemini Helium Low trial recorded 0.04556% of a weekly allowance for direct Persian and 0.00554% for direct English. The previous translator alone used 0.01676%, the optimized translator used 0.00677% and a fully cached translation used zero additional quota. Adding the translation readings to the English reading gives the combined bars. The apparent advantage of about 0.033 percentage points falls inside the 0.037-point movement observed during separate idle checks. **One trial alone cannot prove a net quota saving on a shared account.**
 
-Separately, 287 historical CLI translation turns before optimization included 6,027,947 cached input, 5,269,777 uncached input and 194,486 output tokens. These totals include session context. We have no reliable basis for converting them into weekly quota or dollars. See [Antigravity plans](https://antigravity.google/docs/plans/).
+In clean-window real usage on 26 December (10 calls while the main chat ran on Codex and Gemini idle drift was 0.000%), Antigravity translation averaged **0.00735% of weekly quota per call** (~0.74% per 100 calls, or ~1.2%/day across 804 calls over 5 days).
+
+Across the full 5-day live audit (21–26 December 2026, 804 calls), Antigravity CLI translation totaled **32,320,927 tokens**: 21,489,255 cached input (66.5%), 10,335,719 uncached input (32.0%) and 495,953 output (1.5%). After the batching and warm-worker optimizations, Day 5 (26 December) reached **83.6% input prompt-cache reuse** and cut uncached input per call by **65%** (from 18,462 to 6,452 tokens/call). Token counts have no fixed quota conversion. See [Antigravity plans](https://antigravity.google/docs/plans/).
 
 ## 05–06 · Codex
 
@@ -67,6 +69,8 @@ An offline replay used 868 eligible English reply blocks destined for Persian. T
 
 The full queue used 62.1% fewer calls and 13.8% fewer prompt tokens. With four ready blocks, prompt tokens fell 2.6% and the call count stayed unchanged. This replay measures request construction only.
 
-## 09 · Screen scanning
+## 09 · Screen scanning and local send speed
 
-A local Chromium fixture displayed 50 cached translated replies in a simulated T3 Code screen. Before each scan, a temporary span was inserted and removed in each reply. We timed synchronous scanning with performance.now(), alternating builds after three warm-ups per build. All 50 replies remained visible. Across 15 timed scans per build the median fell from 7.9 ms at commit 0dc7e03 to 3.4 ms at v1.1.0, a 57% reduction. See the [individual timing measurements](data/timing.json). Hardware and page structure affect timing. Network time and provider response time were excluded.
+A local Chromium fixture displayed 50 cached translated replies in a simulated T3 Code screen. Before each scan, a temporary span was inserted and removed in each reply. We timed synchronous scanning with performance.now(), alternating builds after three warm-ups per build. All 50 replies remained visible. Across 15 timed scans per build the median fell from 7.9 ms at commit 0dc7e03 to 3.4 ms, a 57% reduction. See the [individual timing measurements](data/timing.json).
+
+In a simulated long thread with 800 translated paragraphs and an instant translator stub, v1.2.0 local send overhead dropped from **47 ms to 19 ms** in T3 Code and from **99 ms to 21 ms** in Antigravity by avoiding full-thread layer refreshes during submission. Hardware and page structure affect timing. Network time and provider response time were excluded.

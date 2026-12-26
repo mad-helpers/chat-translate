@@ -484,9 +484,17 @@ def _active_agy_cred_stamp():
     return None
 
 
+def _token_count(data, key):
+    """Missing or invalid provider metadata must not turn a valid translation into a retry."""
+    value = data.get(key) if isinstance(data, dict) else None
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{1,15}", value):
+        value = int(value)
+    return value if type(value) is int and 0 <= value < 2**53 else None
+
+
 class _AgyWorker:
     """Reuse a bounded stream-json session. Server-side prompt caching is not guaranteed."""
-    MAX_TURNS = 12
+    MAX_TURNS = 18
     IDLE_SECONDS = 1800
 
     def __init__(self):
@@ -533,7 +541,7 @@ class _AgyWorker:
         now = time.monotonic()
         # Extend only short, cache-heavy bursts without mixing prompts and replies.
         fresh, cached = self._last_input
-        warm = now - self._last_used < 300 and cached > fresh and fresh + cached <= 48000
+        warm = now - self._last_used < 300 and cached > fresh and fresh + cached <= 64000
         stale = (
             self._proc is None
             or self._proc.poll() is not None
@@ -592,69 +600,82 @@ class _AgyWorker:
 
     def ask(self, prompt: str, model: str | None = None, lang: str | None = None, timeout: float = 42.0, effort: str = ""):
         with self._lock:
-            self._ensure_locked(model, lang=lang, effort=effort)
-            proc = self._proc
             payload = json.dumps({"event": "user", "message": {"content": [{"type": "text", "text": prompt}]}}) + "\n"
-            try:
-                proc.stdin.write(payload.encode("utf8"))
-                proc.stdin.flush()
-            except OSError:
-                auth = self._auth_needed
-                self._stop_locked()
-                raise ValueError("auth" if auth else "CLI")
-
-            result_box = []
-
-            def read_until_result():
+            for attempt in range(2):
+                self._ensure_locked(model, lang=lang, effort=effort)
+                proc = self._proc
+                was_warm = self._turns > 0
                 try:
-                    for raw in iter(proc.stdout.readline, b""):
-                        line = raw.decode("utf8", "replace").strip()
-                        if not line:
-                            continue
-                        try:
-                            ev = json.loads(line)
-                        except ValueError:
-                            continue
-                        if ev.get("event") == "result":
-                            result_box.append(ev.get("result") or {})
-                            return
-                except Exception:
-                    pass
+                    proc.stdin.write(payload.encode("utf8"))
+                    proc.stdin.flush()
+                except OSError:
+                    auth = self._auth_needed
+                    self._stop_locked()
+                    if auth:
+                        raise ValueError("auth")
+                    if was_warm and attempt == 0:
+                        continue
+                    raise ValueError("CLI")
 
-            reader = threading.Thread(target=read_until_result, daemon=True)
-            reader.start()
-            reader.join(timeout=timeout)
-            if reader.is_alive():
-                self._stop_locked()
-                raise ValueError("timeout")
-            if self._auth_needed:
-                self._stop_locked()
-                raise ValueError("auth")
-            if not result_box:
-                self._stop_locked()
-                raise ValueError("CLI")
+                result_box = []
+
+                def read_until_result():
+                    try:
+                        for raw in iter(proc.stdout.readline, b""):
+                            line = raw.decode("utf8", "replace").strip()
+                            if not line:
+                                continue
+                            try:
+                                ev = json.loads(line)
+                            except ValueError:
+                                continue
+                            if ev.get("event") == "result":
+                                result_box.append(ev.get("result") or {})
+                                return
+                    except Exception:
+                        pass
+
+                reader = threading.Thread(target=read_until_result, daemon=True)
+                reader.start()
+                reader.join(timeout=timeout)
+                if reader.is_alive():
+                    self._stop_locked()
+                    raise ValueError("timeout")
+                if self._auth_needed:
+                    self._stop_locked()
+                    raise ValueError("auth")
+                if not result_box:
+                    self._stop_locked()
+                    if was_warm and attempt == 0:
+                        continue
+                    raise ValueError("CLI")
+                break
 
             res = result_box[0]
             if res.get("error") or res.get("status") not in (None, "SUCCESS"):
                 self._stop_locked()
                 raise ValueError("CLI")
 
-            u = res.get("usage") or {}
-            cum_in = int(u.get("input_tokens") or 0)
-            cum_cache = int(u.get("cache_read_tokens") or u.get("cached_tokens") or 0)
-            cum_out = int(u.get("output_tokens") or 0)
-            prev_in, prev_cache, prev_out = self._prev_usage
-            self._prev_usage = (cum_in, cum_cache, cum_out)
+            u = res.get("usage")
+            cache = _token_count(u, "cache_read_tokens")
+            if cache is None:
+                cache = _token_count(u, "cached_tokens")
+            counters = _token_count(u, "input_tokens"), cache, _token_count(u, "output_tokens")
+            # Cumulative readings on either side of a gap cannot be attributed to an individual turn.
+            inp, cached, out = (v - prev if v is not None and prev is not None and v >= prev else None
+                                for v, prev in zip(counters, self._prev_usage))
+            self._prev_usage = counters
             self._turns += 1
             self._last_used = time.monotonic()
             usage = {
-                "input_tokens": max(0, cum_in - prev_in),
-                "cached_tokens": max(0, cum_cache - prev_cache),
-                "output_tokens": max(0, cum_out - prev_out),
+                "input_tokens": inp,
+                "cached_tokens": cached,
+                "output_tokens": out,
                 "model": self._model or MODELS["Antigravity"],
                 "effort": self._effort,
+                "profile_changed": self._cred_stamp != _active_agy_cred_stamp(),
             }
-            self._last_input = (usage["input_tokens"], usage["cached_tokens"])
+            self._last_input = (inp, cached) if inp is not None and cached is not None else (0, 0)
             return str(res.get("response") or ""), usage
 
     def prewarm(self):
@@ -701,6 +722,25 @@ def _close_workers():
 atexit.register(_close_workers)
 
 
+class _IncompleteResult(ValueError):
+    def __init__(self, usage):
+        super().__init__("incomplete")
+        self.usage = usage
+
+
+_http_local = threading.local()
+
+
+def _http_session(is_local: bool) -> requests.Session:
+    attr = "local" if is_local else "remote"
+    session = getattr(_http_local, attr, None)
+    if session is None:
+        session = requests.Session()
+        session.trust_env = not is_local
+        setattr(_http_local, attr, session)
+    return session
+
+
 def api(provider, prompt):
     with _cfg_lock:
         kind, model, url, key_id = resolve_provider(provider)
@@ -721,18 +761,17 @@ def api(provider, prompt):
         headers["Authorization"] = "Bearer " + key
     deadline = time.monotonic() + 85
     try:
-        with requests.Session() as session:
-            session.trust_env = not is_local
-            with session.post(url, headers=headers, json=payload, timeout=(6, 82),
-                              stream=True, allow_redirects=False) as response:
-                if 300 <= response.status_code < 400:
-                    raise ValueError("url")
-                response.raise_for_status()
-                buf = bytearray()
-                for chunk in response.iter_content(chunk_size=512):
-                    buf.extend(chunk)
-                    if len(buf) > 400000 or time.monotonic() > deadline:
-                        raise ValueError("incomplete")
+        session = _http_session(is_local)
+        with session.post(url, headers=headers, json=payload, timeout=(6, 82),
+                          stream=True, allow_redirects=False) as response:
+            if 300 <= response.status_code < 400:
+                raise ValueError("url")
+            response.raise_for_status()
+            buf = bytearray()
+            for chunk in response.iter_content(chunk_size=512):
+                buf.extend(chunk)
+                if len(buf) > 400000 or time.monotonic() > deadline:
+                    raise ValueError("incomplete")
     except requests.Timeout:
         raise ValueError("timeout")
     except requests.ConnectionError:
@@ -746,24 +785,25 @@ def api(provider, prompt):
     if parsed.get("error"):
         err_code = (parsed["error"].get("code") if isinstance(parsed["error"], dict) else None)
         raise ValueError("auth" if err_code in (401, 403) else "incomplete")
-    choices = parsed.get("choices")
-    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-        raise ValueError("incomplete")
-    choice = choices[0]
-    if choice.get("finish_reason") not in ("stop", None, "end_turn"):
-        raise ValueError("incomplete")
-    if not isinstance(choice.get("message"), dict):
-        raise ValueError("incomplete")
-    content = choice["message"].get("content")
-    if not isinstance(content, str) or not content.strip():
-        raise ValueError("incomplete")
-    u = parsed.get("usage") or {}
+    u = parsed.get("usage")
+    details = u.get("prompt_tokens_details") if isinstance(u, dict) else None
     usage = {
-        "input_tokens": int(u.get("prompt_tokens") or 0),
-        "cached_tokens": int((u.get("prompt_tokens_details") or {}).get("cached_tokens") or 0),
-        "output_tokens": int(u.get("completion_tokens") or 0),
+        "input_tokens": _token_count(u, "prompt_tokens"),
+        "cached_tokens": _token_count(details, "cached_tokens"),
+        "output_tokens": _token_count(u, "completion_tokens"),
         "model": parsed.get("model") or model,
     }
+    choices = parsed.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise _IncompleteResult(usage)
+    choice = choices[0]
+    if choice.get("finish_reason") not in ("stop", None, "end_turn"):
+        raise _IncompleteResult(usage)
+    if not isinstance(choice.get("message"), dict):
+        raise _IncompleteResult(usage)
+    content = choice["message"].get("content")
+    if not isinstance(content, str) or not content.strip():
+        raise _IncompleteResult(usage)
     return content, usage
 
 
@@ -797,7 +837,7 @@ def cli(provider, prompt, lane="fa"):
             raise ValueError("CLI")
         output = proc.stdout.decode("utf8", "replace")
         messages = []
-        usage = {"input_tokens": 0, "cached_tokens": 0, "output_tokens": 0, "model": model, "effort": effort}
+        usage = {"model": model, "effort": effort}
         for line in output.splitlines():
             line = line.strip()
             if not line.startswith("{"):
@@ -812,9 +852,9 @@ def cli(provider, prompt, lane="fa"):
                     messages.append(txt)
             elif ev.get("type") == "turn.completed" and isinstance(ev.get("usage"), dict):
                 u = ev["usage"]
-                usage["input_tokens"] = int(u.get("input_tokens") or 0)
-                usage["cached_tokens"] = int(u.get("cached_input_tokens") or 0)
-                usage["output_tokens"] = int(u.get("output_tokens") or 0)
+                usage["input_tokens"] = _token_count(u, "input_tokens")
+                usage["cached_tokens"] = _token_count(u, "cached_input_tokens")
+                usage["output_tokens"] = _token_count(u, "output_tokens")
         if not messages:
             raise ValueError("CLI")
         return messages[-1], usage
@@ -915,7 +955,8 @@ def _salvage_batch(result, body, lang, saved, orig_parts, block_sensitive: bool 
     return good
 
 
-def translate_meta(provider, lang, text, retries: int = 2, on_rejected=None, on_partial=None, block_sensitive: bool = True):
+def translate_meta(provider, lang, text, retries: int = 2, on_rejected=None, on_partial=None, block_sensitive: bool = True,
+                   on_unmetered=None):
     lang = sanitize_lang(lang)
     if not isinstance(text, str) or not 0 < len(text) <= 10000:
         raise ValueError("size")
@@ -932,7 +973,7 @@ def translate_meta(provider, lang, text, retries: int = 2, on_rejected=None, on_
         if 0 < len(needed) < len(parts):
             source = sep.join(parts[i] for i in needed)
             translated, usage = translate_meta(provider, lang, source, retries, on_rejected,
-                                               block_sensitive=block_sensitive)
+                                               block_sensitive=block_sensitive, on_unmetered=on_unmetered)
             for i, value in zip(needed, translated.split("⟦P⟧"), strict=True):
                 parts[i] = value.strip()
             return sep.join(parts), dict(usage, chars_in=len(source), chars_out=len(translated))
@@ -976,6 +1017,8 @@ def translate_meta(provider, lang, text, retries: int = 2, on_rejected=None, on_
             return restored, usage
         except requests.HTTPError as err:
             last_err = err
+            if on_unmetered:
+                on_unmetered()
             code = getattr(err.response, "status_code", 0)
             if attempt + 1 < max_attempts and (code == 429 or code >= 500):
                 time.sleep(0.8)
@@ -984,8 +1027,17 @@ def translate_meta(provider, lang, text, retries: int = 2, on_rejected=None, on_
         except ValueError as err:
             last_err = err
             code = str(err)
+            if isinstance(err, _IncompleteResult):
+                if on_rejected:
+                    on_rejected(err.usage, len(text), 0)
+            elif on_unmetered and code in ("CLI", "timeout", "auth"):
+                on_unmetered()
             if attempt + 1 < max_attempts and code in ("tokens", "language", "incomplete", "CLI", "timeout"):
                 continue
+            raise
+        except Exception:
+            if on_unmetered:
+                on_unmetered()
             raise
     raise last_err
 

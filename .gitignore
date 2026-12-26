@@ -28,3 +28,4 @@ status.json
 *.log
 inspect_tmp/
 *.png
+node_modules/

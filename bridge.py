@@ -54,6 +54,7 @@ MAX_CACHE_ROWS = 20000
 PRELOAD_ROWS = 4000
 LOG_FILE = PRIVATE / "bridge.log"
 ERROR_CODES = {"tokens", "language", "sensitive", "size", "CLI", "incomplete", "auth", "timeout", "url", "model"}
+QUOTA_ERROR_CODES = {"busy", "overlap", "headroom", "reset", "drift", "unresolved", "profile", "meter", "group"}
 
 
 def log_err(label: str, exc: BaseException):
@@ -64,7 +65,7 @@ def log_err(label: str, exc: BaseException):
             LOG_FILE.write_text("", encoding="utf-8")
         stamp = time.strftime("%Y-%m-%d %H:%M:%S")
         # Exception messages can contain request headers, provider responses or chat text.
-        detail = str(exc) if isinstance(exc, ValueError) and str(exc) in ERROR_CODES else ""
+        detail = str(exc) if isinstance(exc, ValueError) and str(exc) in (ERROR_CODES | QUOTA_ERROR_CODES) else ""
         if isinstance(exc, requests.HTTPError) and exc.response is not None:
             detail = str(exc.response.status_code)
         with LOG_FILE.open("a", encoding="utf-8") as fh:
@@ -81,9 +82,14 @@ def usage_report(path: Path) -> dict:
     con = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
     con.row_factory = sqlite3.Row
     try:
+        coverage = con.execute("SELECT 1 FROM sqlite_master WHERE name='usage_coverage'").fetchone()
+        # A previous build can still write the same day's counters. Never infer its reporting coverage.
+        daily = """SELECT d.*, CASE WHEN d.calls=c.tracked THEN c.measured END AS measured,
+                              CASE WHEN d.calls=c.tracked THEN c.cache_reported END AS cache_reported
+                   FROM usage_daily d LEFT JOIN usage_coverage c USING(day,provider,lane)""" if coverage else "SELECT * FROM usage_daily"
         for key, query in (
             ("lifetime", "SELECT provider, calls, cache_hits, input_tokens, cached_tokens, output_tokens FROM usage ORDER BY provider"),
-            ("daily", """SELECT * FROM usage_daily
+            ("daily", daily + """
                          WHERE day BETWEEN date('now','localtime','-89 days') AND date('now','localtime')
                          ORDER BY day DESC, provider, lane"""),
         ):
@@ -100,13 +106,26 @@ def usage_report(path: Path) -> dict:
 def usage_history(path: Path) -> dict:
     """Only send local calendar totals to the panel, including returned retries."""
     days = {}
+    empty = dict(calls=0, promptCalls=0, rejected=0, tokens=0, cached=0, output=0, measured=0, cacheReported=0)
     for row in usage_report(path)["daily"]:
-        day = row["day"]
-        counts = days.setdefault(day, dict(day=day, calls=0, tokens=0, cached=0, output=0))
-        counts["calls"] += row["calls"]
-        counts["tokens"] += row["total_input"] + row["output_tokens"]
-        counts["cached"] += row["cached_tokens"]
-        counts["output"] += row["output_tokens"]
+        day, provider = row["day"], row["provider"]
+        daily = days.setdefault(day, dict(empty, day=day, providers={}))
+        by_provider = daily["providers"].setdefault(provider, dict(empty, provider=provider))
+        for counts in (daily, by_provider):
+            counts["calls"] += row["calls"]
+            if row["lane"] == "prompt":
+                counts["promptCalls"] += row["calls"]
+            counts["rejected"] += row["rejected"]
+            counts["tokens"] += row["total_input"] + row["output_tokens"]
+            counts["cached"] += row["cached_tokens"]
+            counts["output"] += row["output_tokens"]
+            if row.get("measured") is None:
+                counts["measured"] = counts["cacheReported"] = None
+            elif counts["measured"] is not None:
+                counts["measured"] += row["measured"]
+                counts["cacheReported"] += row["cache_reported"]
+    for day in days.values():
+        day["providers"] = list(day["providers"].values())
     report = {"ok": True, "today": time.strftime("%Y-%m-%d"), "days": list(days.values())}
     try:
         report["quota"] = quota.summary(path, (7, 30, 90))
@@ -153,6 +172,11 @@ class Store:
             CREATE TABLE IF NOT EXISTS usage_daily (
                 day TEXT, provider TEXT, lane TEXT,
                 calls INTEGER, rejected INTEGER, input_tokens INTEGER, cached_tokens INTEGER, output_tokens INTEGER,
+                PRIMARY KEY (day, provider, lane)
+            );
+            CREATE TABLE IF NOT EXISTS usage_coverage (
+                day TEXT, provider TEXT, lane TEXT,
+                tracked INTEGER, measured INTEGER, cache_reported INTEGER,
                 PRIMARY KEY (day, provider, lane)
             );
         """)
@@ -206,8 +230,12 @@ class Store:
                      *, lane=None, rejected=False):
         now = int(time.time())
         calls = 0 if cache_hits and not usage else 1
-        tokens = [int(usage.get(k) or 0) for k in ("input_tokens", "cached_tokens", "output_tokens")]
-        with self._lock:
+        inp, cached, out = (usage.get(k) for k in ("input_tokens", "cached_tokens", "output_tokens"))
+        if provider != "Antigravity" and cached is not None and (inp is None or cached > inp):
+            cached = None
+        measured = inp is not None and out is not None and (provider != "Antigravity" or cached is not None)
+        tokens = (inp or 0, cached or 0, out or 0)
+        with self._lock, self._db:
             self._db.execute("""
                 INSERT INTO usage(provider, calls, cache_hits, input_tokens, cached_tokens, output_tokens, chars_in, chars_out, updated)
                 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -224,6 +252,7 @@ class Store:
                 provider, calls, cache_hits, *tokens, chars_in, chars_out, now,
             ))
             if lane and calls:
+                key = (time.strftime("%Y-%m-%d", time.localtime(now)), provider, lane)
                 self._db.execute("""
                     INSERT INTO usage_daily VALUES(?, ?, ?, 1, ?, ?, ?, ?)
                     ON CONFLICT(day, provider, lane) DO UPDATE SET
@@ -231,12 +260,18 @@ class Store:
                         input_tokens = input_tokens + excluded.input_tokens,
                         cached_tokens = cached_tokens + excluded.cached_tokens,
                         output_tokens = output_tokens + excluded.output_tokens
-                """, (time.strftime("%Y-%m-%d"), provider, lane, int(rejected), *tokens))
+                """, (*key, int(rejected), *tokens))
+                self._db.execute("""
+                    INSERT INTO usage_coverage VALUES(?, ?, ?, 1, ?, ?)
+                    ON CONFLICT(day, provider, lane) DO UPDATE SET
+                        tracked = tracked + 1, measured = measured + excluded.measured,
+                        cache_reported = cache_reported + excluded.cache_reported
+                """, (*key, int(measured), int(measured and cached is not None)))
                 if provider == "Antigravity":
-                    profile = quota.profile(usage.get("model", MODELS[provider]), usage.get("effort", ""))
+                    profile = "" if usage.get("profile_changed") else quota.profile(
+                        usage.get("model", MODELS[provider]), usage.get("effort", ""))
                     self._db.execute("INSERT INTO quota_calls(at,profile,chars,lane) VALUES(?,?,?,?)",
                                      (now, profile, chars_in, lane))
-            self._db.commit()
 
     def save_state(self, app: str, payload: dict):
         now = int(time.time())
@@ -590,14 +625,10 @@ def _translate_measured(provider, lang, body, retries=2, on_partial=None, block_
     def record_rejection(usage, chars_in, chars_out):
         store.record_usage(provider, usage, chars_in, chars_out, lane=lane, rejected=True)
 
-    try:
-        translated, usage = translate_meta(provider, lang, body, retries=retries,
-                                           on_rejected=record_rejection, on_partial=on_partial,
-                                           block_sensitive=block_sensitive)
-    except Exception as err:
-        if provider == "Antigravity" and str(err) != "partial":
-            store.exclude_interval()
-        raise
+    translated, usage = translate_meta(provider, lang, body, retries=retries,
+                                       on_rejected=record_rejection, on_partial=on_partial,
+                                       on_unmetered=store.exclude_interval if provider == "Antigravity" else None,
+                                       block_sensitive=block_sensitive)
     if not usage.get("skipped"):
         store.record_usage(provider, usage, usage.get("chars_in", len(body)),
                            usage.get("chars_out", len(translated)), lane=lane)
@@ -620,8 +651,8 @@ def _translate_reply_batch(provider: str, lang: str, missing: list[str], cancel:
 
         def keep_partial(pairs, usage, chars_in, chars_out):
             valid = [(s, v) for s, v in pairs if _valid_pair(s, v, lang)]
+            get_store().record_usage(provider, usage, chars_in, chars_out, lane="reply", rejected=not valid)
             if valid:
-                get_store().record_usage(provider, usage, chars_in, chars_out, lane="reply")
                 get_store().put_pairs(lang, valid, provider)
                 salvaged.update(valid)
 

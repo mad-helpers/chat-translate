@@ -47,7 +47,7 @@
       errAuth: 'API key or CLI sign-in required', errUrl: 'Use https:// or localhost URL',
       errModel: 'Model name required', errGeneric: 'Translation failed',
       secLang: 'Language', uiLang: 'Interface language', chatLang: 'Chat language (↔ English)',
-      customLangPh: 'Or type any language (e.g. Arabic, French, Japanese, German)',
+      customLangPh: 'Or enter another language',
       secBehavior: 'Sending', reviewDraft: 'Review translated draft before sending',
       replyInEn: 'Ask assistant to reply in English',
       blockSensitive: 'Block sensitive text and unclosed code fences',
@@ -101,7 +101,7 @@
       errAuth: '需要 API 密钥或登录 CLI', errUrl: '仅支持 https:// 或 localhost 地址',
       errModel: '请填写模型名称', errGeneric: '翻译失败',
       secLang: '语言', uiLang: '界面语言', chatLang: '对话语言（↔ 英语）',
-      customLangPh: '或输入任意语言（如 Japanese、French、Arabic、German）',
+      customLangPh: '或输入其他语言',
       secBehavior: '发送行为', reviewDraft: '发送前先检查英文草稿',
       replyInEn: '要求助手用英语回复',
       blockSensitive: '拦截敏感文本和未闭合代码块',
@@ -155,7 +155,7 @@
       errAuth: 'نیاز به کلید API یا ورود CLI', errUrl: 'فقط آدرس https یا localhost مجاز است',
       errModel: 'نام مدل لازم است', errGeneric: 'ترجمه انجام نشد',
       secLang: 'زبان', uiLang: 'زبان رابط کاربری', chatLang: 'زبان گفتگو (↔ انگلیسی)',
-      customLangPh: 'یا هر زبان دلخواهی بنویس (مثلاً Arabic، French، Japanese، German)',
+      customLangPh: 'یا نام زبان دیگری مثل عربی یا فرانسوی را بنویس',
       secBehavior: 'ارسال پیام', reviewDraft: 'بررسی پیش‌نویس انگلیسی قبل از ارسال',
       replyInEn: 'درخواست پاسخ انگلیسی از دستیار',
       blockSensitive: 'مسدود کردن متن حساس و بلوک کد بسته‌نشده',
@@ -209,7 +209,7 @@
       errAuth: 'Se requiere clave API o iniciar sesión CLI', errUrl: 'Usa una URL https:// o localhost',
       errModel: 'Falta el nombre del modelo', errGeneric: 'Error de traducción',
       secLang: 'Idioma', uiLang: 'Idioma de la interfaz', chatLang: 'Idioma del chat (↔ inglés)',
-      customLangPh: 'O escribe cualquier idioma (ej. French, German, Japanese, Arabic)',
+      customLangPh: 'O escribe otro idioma',
       secBehavior: 'Envío', reviewDraft: 'Revisar borrador en inglés antes de enviar',
       replyInEn: 'Pedir al asistente que responda en inglés',
       blockSensitive: 'Bloquear texto sensible y bloques de código sin cerrar',
@@ -263,20 +263,20 @@
   // App-tailored palettes verified against WCAG 2.2 AA (>=4.5:1 text, >=3:1 borders/focus).
   const theme = t3 ? {
     barBg: '#1b1b1f', barBorder: '#2e2e36', barRadius: '12px', ctrlRadius: '6px',
-    ctrlBg: '#24242a', ctrlHover: '#2d2d35', ctrlBorder: '#6e6e7a',
+    ctrlBg: '#24242a', ctrlHover: '#2d2d35', ctrlBorder: '#9294a4',
     fg: '#f2f2f5', muted: '#b4b4be',
     onBg: '#8fd6c4', onFg: '#0d1c19', focus: '#a8e0ff',
     chipBg: '#202026', chipHover: '#2a2a32', chipBorder: '#727280', chipFg: '#e4e4ea',
     menuBg: '#1f1f25', menuHover: '#2c2c35', menuSelBg: '#2b3a36',
-    inputBg: '#141418', danger: '#f87171',
+    inputBg: '#141418', danger: '#ffaca7',
   } : {
     barBg: '#141d28', barBorder: '#2b3b4d', barRadius: '14px', ctrlRadius: '8px',
-    ctrlBg: '#1b2736', ctrlHover: '#223143', ctrlBorder: '#627b91',
+    ctrlBg: '#1b2736', ctrlHover: '#223143', ctrlBorder: '#94a7ba',
     fg: '#e6ecef', muted: '#a8bccb',
-    onBg: '#7fb6ae', onFg: '#0b1115', focus: '#9bd4cb',
+    onBg: '#98d5cb', onFg: '#0b1115', focus: '#9bd4cb',
     chipBg: '#16202c', chipHover: '#1f2e3f', chipBorder: '#5a7287', chipFg: '#dce6ee',
     menuBg: '#141d28', menuHover: '#1e2c3d', menuSelBg: '#1d3438',
-    inputBg: '#0e151e', danger: '#f87171',
+    inputBg: '#0e151e', danger: '#ffaca7',
   }
 
   let providerMap = {...models}
@@ -290,10 +290,79 @@
   let cacheTotal = initial?.cacheTotal || 0
   let uiLang = 'en'
   let targetLang = 'fa'
+  // The UI languages are independent of the translation target.
+  const panelCopy = {
+    providers: ['Providers','ارائه‌دهندگان','服务商','Proveedores'],
+    models: ['Model selection','انتخاب مدل','选择模型','Selección de modelos'],
+    switching: ['Switch model','تغییر مدل','切换模型','Cambiar modelo'],
+    benchmark: ['Benchmark & comparison','آزمون و مقایسه','基准测试与对比','Prueba y comparación'],
+    help: ['Guided tour','راهنمای گام‌به‌گام','使用指南','Visita guiada'],
+    switchNote: ['Choose a saved model for this app. Changes apply to the next translation.','مدل ذخیره‌شده را برای همین برنامه انتخاب کن. تغییر از ترجمهٔ بعدی اعمال می‌شود.','选择此应用中已保存的模型。下次翻译时生效。','Elige un modelo guardado para esta aplicación. Se usará en la próxima traducción.'],
+    apiModels: ['API models','مدل‌های API','API 模型','Modelos de API'],
+    loadingModels: ['Loading models…','در حال دریافت مدل‌ها…','正在加载模型…','Cargando modelos…'],
+    pendingKey: ['Pending save','در انتظار ذخیره','等待保存','Pendiente de guardar'],
+    saving: ['Saving…','در حال ذخیره…','正在保存…','Guardando…'],
+    keySet: ['Key saved','کلید ذخیره شده','密钥已保存','Clave guardada'],
+    next: ['Next','بعدی','下一步','Siguiente'],
+    back: ['Back','قبلی','上一步','Anterior'],
+    finish: ['Finish tour','پایان راهنما','完成','Terminar'],
+    skip: ['Skip tour','رد کردن راهنما','跳过','Omitir guía'],
+    start: ['Meet ChatTranslate','آشنایی با ChatTranslate','认识 ChatTranslate','Descubre ChatTranslate'],
+    welcome: ['Open the bubbles beside your message box. Use the power icon to turn translation on. Hover or focus any icon to see its name.','روی حباب‌های کنار کادر پیام بزن و با دکمهٔ روشن و خاموش، ترجمه را فعال کن. برای دیدن نام هر دکمه، نشانگر را روی آن ببر یا با تب انتخابش کن.','点击输入框旁的气泡，用电源图标启用翻译。悬停或聚焦图标可查看名称。','Abre las burbujas junto al cuadro de mensaje. Activa la traducción con el botón de encendido. Pasa el cursor o enfoca un icono para ver su nombre.'],
+    tourMode: ['Smart prepares translations in the background. Click the reply icon to reveal one. Auto shows translations immediately. Manual waits for your click.','حالت هوشمند ترجمه را در پس‌زمینه آماده می‌کند. با کلیک روی آیکون پاسخ، ترجمه را ببین. حالت خودکار آن را نمایش می‌دهد و حالت دستی فقط با کلیک ترجمه می‌کند.','智能模式在后台翻译，点击回复图标即可查看。自动模式直接显示译文，手动模式仅在点击后翻译。','Inteligente traduce en segundo plano. Pulsa el icono de la respuesta para verla. Automático la muestra al instante. Manual espera tu clic.'],
+    tourSettings: ['Choose the interface and chat languages separately. Review drafts before sending or ask for English replies. The checkmark saves language changes.','زبان پنل و گفتگو را جدا انتخاب کن. می‌توانی ترجمه را قبل از ارسال ببینی یا پاسخ انگلیسی بخواهی. تغییر زبان را با تیک ذخیره کن.','分别设置界面和聊天语言。可在发送前检查译文，或要求用英语回复。点击对勾保存语言。','Elige por separado los idiomas de interfaz y chat. Revisa antes de enviar o pide respuestas en inglés. Guarda el idioma con la marca de verificación.'],
+    tourProviders: ['Use a signed-in CLI or add a provider and save its key. The connection test sends a short sample to the active provider and may use quota.','از حساب واردشده در خط فرمان استفاده کن یا ارائه‌دهنده و کلیدش را ذخیره کن. آزمون اتصال یک نمونه به ارائه‌دهندهٔ فعال می‌فرستد و ممکن است سهمیه مصرف کند.','使用已登录的命令行工具，或添加服务商并保存密钥。连接测试会发送短示例，可能消耗额度。','Usa una sesión de CLI o guarda la clave de un proveedor. La prueba de conexión envía un ejemplo al proveedor activo y puede consumir cuota.'],
+    tourModels: ['Set a model ID or choose a local CLI model and effort. Save to use these settings in both apps.','شناسهٔ مدل را بنویس یا مدل خط فرمان و سطح پردازش را انتخاب کن. تنظیمات ذخیره‌شده در هر دو برنامه اعمال می‌شوند.','输入模型 ID，或选择命令行模型和推理强度。保存后两个应用共用。','Escribe el ID del modelo o elige un modelo de CLI y su esfuerzo. Al guardar se aplica en ambas aplicaciones.'],
+    tourSwitch: ['Switch between saved models for this app. The provider icon in the menu is a shortcut. Your main assistant stays unchanged.','بین مدل‌های ذخیره‌شدهٔ همین برنامه جابه‌جا شو. آیکون ارائه‌دهنده در منو هم همین کار را می‌کند. مدل دستیار اصلی تغییر نمی‌کند.','切换此应用已保存的模型，也可使用菜单中的服务商图标。主助手保持不变。','Cambia de modelo en esta aplicación con el icono de proveedor o desde este panel. El asistente principal no cambia.'],
+    tourUsage: ['Inspect reported tokens by day and provider. Move across the chart or use the arrow keys. Gaps indicate missing reports.','توکن‌های گزارش‌شده را به تفکیک روز و ارائه‌دهنده ببین. روی نمودار حرکت کن یا کلیدهای جهت را بزن. جای خالی یعنی گزارشی نرسیده است.','按日期和服务商查看已报告的用量。移动光标或使用方向键查看图表。空白表示无报告。','Consulta los tokens por día y proveedor. Recorre el gráfico con el cursor o las flechas. Los huecos indican datos ausentes.'],
+    tourBench: ['Compare synthetic Persian and English tasks separately from usage. A confirmed trial uses up to seven Antigravity calls. Replay this guide with the question mark.','آزمون‌های نمونهٔ فارسی و انگلیسی را جدا از مصرف واقعی مقایسه کن. هر آزمون تأییدشده تا هفت فراخوانی Antigravity مصرف می‌کند. با علامت سؤال راهنما را دوباره ببین.','单独比较波斯语和英语模拟任务。确认后每次测试最多调用七次 Antigravity。点问号可重看指南。','Compara tareas sintéticas en persa e inglés por separado. Una prueba confirmada usa hasta siete llamadas a Antigravity. Repite la guía con el signo de interrogación.'],
+    benchOnly: ['Select Antigravity in Switch model to view its weekly meter and run a trial.','در بخش تغییر مدل، Antigravity را برای دیدن سهمیهٔ هفتگی و اجرای آزمون انتخاب کن.','切换至 Antigravity 即可查看每周额度并进行测试。','Elige Antigravity en Cambiar modelo para ver su cuota semanal y ejecutar una prueba.'],
+    caution: ['Shared weekly quota. Other tasks can affect these estimates. Trial differences apply only to the sample tasks.','سهمیهٔ هفتگی مشترک است و کارهای دیگر روی برآورد اثر می‌گذارند. تفاوت‌ها فقط مربوط به نمونه‌های آزمون‌اند.','每周额度由账户共享，其他活动会影响估算。差异仅适用于样本任务。','La cuota semanal es compartida. Otras tareas pueden afectar las estimaciones. Las diferencias solo se aplican a las pruebas.'],
+    mixed: ['No consistent difference across trials','اختلاف نتایج آزمون‌ها یکدست نیست','测试结果未显示一致差异','Las pruebas no muestran una diferencia consistente'],
+    range: ['Observed net range','بازهٔ اختلاف خالص','实测净差范围','Intervalo neto observado'],
+    coverage: ['Calls with token counts','فراخوانی‌های دارای آمار توکن','已报告用量的调用','Llamadas con recuento de tokens'],
+    legacy: ['Coverage unknown for older records','پوشش آمار قدیمی مشخص نیست','早期记录的覆盖率未知','Cobertura desconocida en registros antiguos'],
+    rejected: ['Rejected results','نتایج ردشده','未通过验证','Resultados rechazados'],
+    prompts: ['Prompt calls','درخواست‌های ترجمهٔ پیام','提示词调用','Llamadas de mensajes'],
+    replies: ['Reply calls','درخواست‌های ترجمهٔ پاسخ','回复调用','Llamadas de respuestas'],
+    period: ['Period','بازهٔ زمانی','时间范围','Periodo'],
+    incomplete: ['Partial reports. Missing counts appear as a dash.','گزارش‌ها ناقص‌اند. خط تیره یعنی آماری در دسترس نیست.','报告不完整。缺失数据以短横线表示。','Informes parciales. Los datos ausentes se indican con un guion.'],
+    both: ['Both apps · Reported tokens','هر دو برنامه · توکن‌های گزارش‌شده','两个应用 · 已报告的用量','Ambas aplicaciones · Tokens registrados'],
+  }
+  for (const [i, lang] of ['en','fa','zh','es'].entries()) {
+    for (const [key, values] of Object.entries(panelCopy)) I18N[lang][key] = values[i]
+  }
   const tr = key => (I18N[uiLang] || I18N.en)[key] || I18N.en[key] || key
 
   // Unified 16x16 line-icon family (stroke-width 1.5, matching host IDE action controls).
+  const glyph = path => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`
   const ICONS = {
+    brand: glyph('M13 14H8l-4 3v-3a2 2 0 0 1-2-2V6a3 3 0 0 1 3-3h9a3 3 0 0 1 3 3v1M6 8h7m-7 3h3 M18 10h1a3 3 0 0 1 3 3v8l-4-2h-4a3 3 0 0 1-3-3v-2m4 0h3'),
+    power: glyph('M12 2.5v9M6.5 5.7a9 9 0 1 0 11 0'),
+    off: glyph('M12 2.5v7M6 6a9 9 0 0 0 12 12M17.5 5.7a9 9 0 0 1 3 9.2M3 3l18 18'),
+    settings: glyph('M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0m6 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0m-6 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0'),
+    smart: glyph('M9 18c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9H9Zm1 3h4m-2-4v-6m-2-2 2 2 2-2'),
+    auto: glyph('M13 2 4 14h7l-1 8 10-13h-8z'),
+    manual: glyph('M7 12V5a2 2 0 0 1 4 0v7-3a2 2 0 0 1 4 0v3-1a2 2 0 0 1 4 0v4c0 4-2 6-6 6h-1c-3 0-4-2-9-8a2 2 0 0 1 3-2l1 1'),
+    models: glyph('m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5'),
+    providers: glyph('m10 14 4-4m-6 1-2 2a4 4 0 0 0 6 6l3-3m1-3 2-2a4 4 0 0 0-6-6L9 8'),
+    switching: glyph('M3 7h17l-4-4m5 14H4l4 4'),
+    usage: glyph('M3 3v18h18M8 16v-5m5 5V5m5 11V8'),
+    benchmark: glyph('M5 19a10 10 0 1 1 14 0H5Zm7-5 5-6M5 11h1m6-6v1m6 5h1m-9 4a2 2 0 1 0 4 0 2 2 0 1 0-4 0'),
+    help: glyph('M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M9 9a3 3 0 1 1 4.5 2.6C12 12.5 12 13 12 14m0 3h.01'),
+    close: glyph('M6 6l12 12M6 18 18 6'),
+    save: glyph('M4 13l5 5L20 6'),
+    test: glyph('M2 12h5l3-8 4 16 3-8h5'),
+    add: glyph('M4 12h16M12 4v16'),
+    remove: glyph('M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7'),
+    previous: glyph('m15 5-7 7 7 7'),
+    next: glyph('m9 5 7 7-7 7'),
+    run: glyph('M6 3.5v17L20 12z'),
+    Codex: glyph('m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16'),
+    Antigravity: glyph('M2 18c6 0 6-13 10-13s4 13 10 13M9 16l3-4 3 4'),
+    OpenRouter: glyph('M2 12h4c6 0 5-6 10-6h5m-4-4 4 4-4 4M6 12c6 0 5 6 10 6h5m-4-4 4 4-4 4'),
+    NVIDIA: glyph('M2 12s4-6 10-6c7 0 10 6 10 6s-3 6-10 6c-4 0-6-3-6-5a5 5 0 0 1 10-1c0 3-5 4-5 0'),
+
     translate: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4h6M5.5 2.5V4M7.2 4c-.6 2.7-2.2 4.8-4.5 6"/><path d="M4.2 6.5c.8 1.2 1.8 2.2 3 3"/><path d="M8.5 13.5 11 7.5l2.5 6"/><path d="M9.4 11.5h3.2"/></svg>',
     clock: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.2"/></svg>',
     spinner: '<svg class="spin" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5" opacity=".25"/><path d="M13.5 8A5.5 5.5 0 0 0 8 2.5"/></svg>',
@@ -307,58 +376,111 @@
   const host = document.createElement('div')
   host.id = "chat-translate-desktop"
   const ui = host.attachShadow({mode: 'closed'})
-  ui.innerHTML = `<style>
-    :host{display:block;color-scheme:dark;min-width:0;width:100%;order:-1;position:relative;z-index:20}
-    *{box-sizing:border-box}
-    section.bar{color:${theme.fg};background:${theme.barBg};border:1px solid ${theme.barBorder};border-radius:${theme.barRadius};font:400 13px/1.45 Vazirmatn,system-ui,-apple-system,Segoe UI,Tahoma,sans-serif;letter-spacing:0;padding:6px 8px;margin-block:0 8px}
-    section.bar.collapsed{width:fit-content;margin-inline-start:auto;padding:3px 8px;margin-block:0 6px;border-radius:10px}
-    section.bar[dir=rtl].collapsed{margin-inline-start:0;margin-left:auto}
-    section.bar.collapsed nav>*:not(#collapse):not(#mini-busy){display:none !important}
-    nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-    button{display:inline-flex;align-items:center;gap:6px;background:${theme.ctrlBg};color:inherit;border:1px solid ${theme.ctrlBorder};border-radius:${theme.ctrlRadius};min-height:28px;padding:2px 10px;font:inherit;letter-spacing:0;cursor:pointer;transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease,transform 100ms ease}
-    button[hidden],[hidden]{display:none !important}
-    .icon-btn{padding:2px 6px;min-width:28px;justify-content:center;background:transparent;border-color:transparent;color:${theme.muted}}
-    .icon-btn svg{width:16px;height:16px;flex:none;transition:transform 140ms ease}
-    .icon-btn[aria-pressed=true]{background:${theme.menuSelBg};border-color:${theme.onBg};color:${theme.fg}}
-    section.bar.collapsed #collapse{padding:2px 4px;color:${theme.fg}}
-    section.bar.collapsed #collapse::before{content:'';width:6px;height:6px;border-radius:9999px;background:${theme.muted};flex:none}
-    section.bar.collapsed[data-on=true] #collapse::before{background:${theme.onBg}}
-    section.bar.collapsed #collapse svg{transform:rotate(180deg)}
-    #mini-busy{display:none;align-items:center;gap:5px;font-size:11.5px;color:${theme.muted};padding-inline:2px 4px;white-space:nowrap}
-    #mini-busy svg{width:13px;height:13px;flex:none}
-    @keyframes ct-spin{to{transform:rotate(360deg)}}
-    svg.spin{animation:ct-spin 900ms linear infinite}
-    @media (prefers-reduced-motion:reduce){svg.spin{animation:none}}
-    section.bar.collapsed #mini-busy:not([hidden]){display:inline-flex}
-    #power::before{content:'';width:6px;height:6px;border-radius:9999px;background:${theme.muted};flex:none}
-    #power[aria-pressed=true]{color:${theme.onFg};background:${theme.onBg};border-color:${theme.onBg};font-weight:500}
-    #power[aria-pressed=true]::before{background:${theme.onFg}}
-    .dd{position:relative;display:inline-flex}
-    .dd-btn{justify-content:space-between;gap:8px;min-width:0}
-    .dd-btn svg{width:12px;height:12px;flex:none;opacity:.8;transition:transform 140ms ease}
-    .dd-btn[aria-expanded=true] svg{transform:rotate(180deg)}
-    .dd-menu{position:absolute;bottom:calc(100% + 6px);inset-inline-start:0;min-width:100%;width:max-content;max-width:260px;max-height:240px;overflow-y:auto;background:${theme.menuBg};border:1px solid ${theme.ctrlBorder};border-radius:10px;padding:4px;box-shadow:0 10px 28px rgba(0,0,0,.45);z-index:50;display:flex;flex-direction:column;gap:2px}
-    .dd-opt{width:100%;justify-content:space-between;border:1px solid transparent;background:transparent;border-radius:6px;min-height:30px;padding:4px 10px;text-align:start;white-space:nowrap}
-    .dd-opt[aria-selected=true]{background:${theme.menuSelBg};border-color:${theme.onBg};color:${theme.fg};font-weight:500}
-    .dd-opt small{color:${theme.muted};font-size:11px;margin-inline-start:8px}
-    @media (hover:hover){button:not(:disabled):hover{background:${theme.ctrlHover};border-color:${theme.fg}}.icon-btn:not(:disabled):hover{background:${theme.ctrlHover};border-color:${theme.ctrlBorder};color:${theme.fg}}.icon-btn[aria-pressed=true]:not(:disabled):hover{background:${theme.menuSelBg};border-color:${theme.fg}}#power[aria-pressed=true]:not(:disabled):hover{background:${theme.onBg};border-color:${theme.fg}}.dd-opt:hover{background:${theme.menuHover};border-color:transparent}}
-    button:not(:disabled):active{transform:scale(.98)}
-    :focus-visible{outline:2px solid ${theme.focus};outline-offset:2px}
+  // BEGIN GLISSE · npm run build:glass
+  /* MIT License
+
+Copyright (c) 2026 Kelvin Zhang
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE. */
+  const glassCSS = `
+    .lg-glass { position: relative; background-color: var(--lg-glass); background-image: var(--lg-rim, none); background-size: 100% 100%; --lg-finish: brightness(var(--lg-gain, 1)) saturate(var(--lg-saturate, 1.5)); -webkit-backdrop-filter: blur(var(--lg-blur, 3px)) var(--lg-filter, var(--lg-finish)); backdrop-filter: blur(var(--lg-blur, 3px)) var(--lg-filter, var(--lg-finish)); box-shadow: inset 0 0 0 0.5px var(--lg-edge), 0 1px 3px var(--lg-drop); }
+    .lg-glass[data-variant="regular"] { --lg-blur: 16px; }
+    .lg-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: var(--lg-control-size, 40px); padding: 0 var(--lg-control-pad, 16px); border: 0; border-radius: calc(var(--lg-control-size, 40px) / 2); color: var(--lg-foreground); font: inherit; font-size: var(--lg-control-font, 14px); cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; transition: background-color 200ms ease; --lg-glass: var(--lg-field-glass); --lg-glass-active: var(--lg-field-glass-active); --lg-saturate: var(--lg-field-saturate); --lg-gain: var(--lg-field-gain); --lg-rim-shine: var(--lg-field-shine); --lg-rim-lit: along; }
+    .lg-button[data-icon="only"] { width: var(--lg-control-size, 40px); padding: 0; }
+    .lg-button > svg { flex: none; width: 20px; height: 20px; }
+  `
+  const launcher = `<button type="button" class="lg-glass lg-button" data-icon="only" id="collapse" aria-controls="actions" aria-expanded="false">${ICONS.brand}</button>`
+  const glassMenu = actions => `<div class="lg-glass" data-variant="regular" id="actions">${actions}</div>`
+  // END GLISSE
+  const glass = `${glassCSS}
+    :host{color-scheme:dark;--lg-foreground:${theme.fg};--lg-glass:${theme.barBg}e6;--lg-edge:#ffffff4d;--lg-drop:#0004;
+      --lg-field-glass:${theme.ctrlBg}e6;--lg-field-saturate:1.55;--lg-field-gain:1.1;--lg-blur:12px;
+      --lg-rim:linear-gradient(155deg,#ffffff17,transparent 36%,transparent 70%,#ffffff09);
+      --rim:inset 0 1px 0 #ffffff45,inset 0 -1px 0 #ffffff17,inset 0 0 0 1px #ffffff18,0 6px 20px #0003;
+      font:400 14px/1.5 system-ui,"Segoe UI",sans-serif;letter-spacing:0;color:${theme.fg};text-align:start}
+    *{box-sizing:border-box;letter-spacing:0}
+    [hidden]{display:none!important}
+    :lang(fa){font-family:Vazirmatn,"Vazirmatn UI",Tahoma,sans-serif}
+    .lg-glass{box-shadow:var(--rim)}
+    button{display:inline-flex;align-items:center;justify-content:center;position:relative;cursor:pointer;flex:none;margin:0;
+      color:inherit;background:transparent;border:none;border-radius:12px;padding:0;width:36px;height:36px;
+      font:inherit;transition:background-color .15s,color .15s,transform .12s}
+    button svg{width:20px;height:20px;flex:none;pointer-events:none;transition:transform .18s ease}
+    @media(hover:hover){button:enabled:hover{background-color:#ffffff18;color:#fff}button:enabled:hover svg{transform:translateY(-1px)}}
+    button:enabled:active{transform:scale(.97)}
     button:disabled{opacity:.55;cursor:default}
-    output#status{color:${theme.muted};font-size:12.5px;overflow-wrap:anywhere;margin-inline-start:auto}
+    button[aria-pressed=true],button[aria-selected=true],button[aria-current=page]{background-color:${theme.menuSelBg};color:${theme.onBg};box-shadow:inset 0 0 0 1px ${theme.onBg}88}
+    :focus-visible{outline:2px solid ${theme.focus};outline-offset:1px}
+    @keyframes rise{from{opacity:0;transform:translateY(6px) scale(.97)}}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    .spin{animation:spin 1s linear infinite}
+    @media(prefers-reduced-motion:reduce){*,*::after{transition:none!important;animation:none!important;transform:none!important}}
+    @media(prefers-reduced-transparency:reduce),(prefers-contrast:more){.lg-glass{background:${theme.barBg}!important;backdrop-filter:none}}
+  `
+  const dropdown = id => `<div class="dd" data-dd="${id}"><button id="${id}" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="dd-menu-${id}"></button>
+    <div id="dd-menu-${id}" class="dd-menu lg-glass" role="listbox" hidden></div></div>`
+  ui.innerHTML = `<style>${glass}
+    :host{position:fixed;display:block;z-index:2147483645;width:40px;height:40px;pointer-events:none}
+    .bar{position:relative;width:40px;height:40px}
+    .bar[data-compact=true]{--lg-control-size:28px;width:28px;height:28px}
+    [data-compact=true] #collapse>svg{width:18px;height:18px}
+    [data-compact=true] #mini-busy{inset:2px}
+    [data-compact=true] #actions{position:fixed;bottom:12px;left:auto;right:8px;max-height:calc(100vh - 64px)}
+    #collapse,#actions,.dd-menu{pointer-events:auto;
+      --lg-rim:linear-gradient(125deg,#ffffff1f,transparent 30%,transparent 68%,#ffffff0d);
+      --rim:inset 0 1px 0 #ffffff66,inset 0 -1px 0 #ffffff26,inset 0 0 0 1px #ffffff20,0 6px 16px #0004}
+    #actions,.dd-menu{--lg-glass:${theme.barBg}dc}
+    #collapse svg{filter:drop-shadow(0 1px 1px #0005)}
+    #collapse svg path{fill:currentColor;fill-opacity:.09}
+    #collapse{--lg-blur:12px;color:${theme.fg};cursor:pointer}
+    #collapse>svg{width:24px;height:24px}
+    [data-on=true] #collapse{color:${theme.onBg}}
+    [data-on=true] #collapse::after{content:"";position:absolute;right:2px;top:1px;width:7px;height:7px;background:${theme.onBg};border-radius:50%;border:2px solid ${theme.barBg}}
+    #collapse[aria-expanded=true]{--lg-field-glass:${theme.menuSelBg};box-shadow:var(--rim),0 0 0 1px ${theme.onBg}}
+    #actions,.dd-menu{position:absolute;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;border-radius:24px;
+      animation:rise .19s cubic-bezier(.2,.8,.2,1);transform-origin:bottom}
+    #actions{bottom:48px;left:-4px;max-height:var(--space);overflow:auto;overscroll-behavior:contain;scrollbar-width:none}
+    .collapsed #actions{display:none}
+    .dd-menu{position:fixed;z-index:2;max-height:calc(100vh - 16px);overflow-y:auto;scrollbar-width:none;overscroll-behavior:contain}
+    .dd{display:flex}
+    .dd-opt[aria-selected=true]::after{content:"";position:absolute;bottom:2px;width:8px;height:2px;background:currentColor;border-radius:3px}
+    #mini-busy{position:absolute;inset:6px;display:grid;place-items:center;background:${theme.barBg};border-radius:50%;color:${theme.onBg}}
+    #mini-busy svg{width:22px;height:22px}
+    #status{position:fixed;width:max-content;max-width:min(300px,100vw - 16px,var(--room,100vw));overflow-wrap:anywhere;border-radius:14px;padding:8px 12px;font-size:13px}
+    [data-compact=true] #status{padding-block:4px;overflow:auto;pointer-events:auto}
+    #status:empty{display:none}
+    #actions hr{width:22px;height:1px;border:0;background:#ffffff30;margin:0;flex:none}
   </style>
-  <section class="bar" lang="en" dir="ltr"><nav>
-    <button id="collapse" class="icon-btn" type="button" aria-expanded="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M2 10h12"/><path d="m6 5.5 2 2 2-2"/></svg></button>
-    <span id="mini-busy" hidden>${ICONS.spinner}<span class="mini-label"></span></span>
-    <button id="power" type="button" aria-pressed="false"></button>
-    <div class="dd" data-dd="provider"><button id="provider" class="dd-btn" type="button" dir="ltr" aria-haspopup="listbox" aria-expanded="false" aria-controls="dd-menu-provider"><span class="dd-label"></span><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg></button><div id="dd-menu-provider" class="dd-menu" role="listbox" dir="ltr" hidden></div></div>
-    <div class="dd" data-dd="mode"><button id="mode" class="dd-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="dd-menu-mode"><span class="dd-label"></span><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg></button><div id="dd-menu-mode" class="dd-menu" role="listbox" hidden></div></div>
-    <button id="show" class="icon-btn" type="button" aria-pressed="false" hidden>${ICONS.eye}</button>
-    <button id="last" class="icon-btn" type="button" hidden>${ICONS.last}</button>
-    <button id="restore" class="icon-btn" type="button" hidden>${ICONS.undo}</button>
-    <button id="settings" class="icon-btn" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M13.3 8a5.4 5.4 0 0 0-.1-1l1.4-1.1-1.3-2.2-1.7.7a5.3 5.3 0 0 0-1.7-1L9.6 1.6H6.4l-.3 1.8a5.3 5.3 0 0 0-1.7 1l-1.7-.7-1.3 2.2L2.8 7a5.4 5.4 0 0 0 0 2l-1.4 1.1 1.3 2.2 1.7-.7a5.3 5.3 0 0 0 1.7 1l.3 1.8h3.2l.3-1.8a5.3 5.3 0 0 0 1.7-1l1.7.7 1.3-2.2L13.2 9c.1-.3.1-.7.1-1Z"/></svg></button>
-    <output id="status" role="status"></output>
-  </nav></section>`
+  <section class="bar collapsed" lang="en" dir="ltr">
+    ${launcher}
+    <span id="mini-busy" hidden>${ICONS.spinner}</span>
+    ${glassMenu(`<button id="power" type="button" aria-pressed="false"></button>
+      ${dropdown('provider')}${dropdown('mode')}
+      <button id="show" type="button" aria-pressed="false" hidden>${ICONS.eye}</button>
+      <button id="last" type="button" hidden>${ICONS.last}</button>
+      <button id="restore" type="button" hidden>${ICONS.undo}</button>
+      <hr><button id="settings" type="button">${ICONS.settings}</button>
+      <button id="help" type="button">${ICONS.help}</button>`)}
+    <output id="status" class="lg-glass" role="status"></output>
+  </section>`
+  // A sibling of the scrollable strip keeps long option lists outside its clipping region.
+  for (const list of ui.querySelectorAll('.dd-menu')) ui.querySelector('.bar').append(list)
 
   // Top-level Shadow DOM host for Settings popup so it escapes composer z-index / overflow clipping.
   document.getElementById('chat-translate-modal')?.remove()
@@ -366,33 +488,81 @@
   modalHost.id = 'chat-translate-modal'
   modalHost.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none'
   const modalUi = modalHost.attachShadow({mode: 'closed'})
-  modalUi.innerHTML = `<style>
-    :host{color-scheme:dark}
-    *{box-sizing:border-box}
-    button{display:inline-flex;align-items:center;gap:6px;background:${theme.ctrlBg};color:${theme.fg};border:1px solid ${theme.ctrlBorder};border-radius:${theme.ctrlRadius};min-height:28px;padding:2px 10px;font:inherit;letter-spacing:0;cursor:pointer;transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease,transform 100ms ease}
-    button[hidden],[hidden]{display:none !important}
-    .icon-btn{padding:2px 6px;min-width:28px;justify-content:center;background:transparent;border-color:transparent;color:${theme.muted}}
-    .icon-btn svg{width:16px;height:16px;flex:none}
-    @media (hover:hover){button:not(:disabled):hover{background:${theme.ctrlHover};border-color:${theme.fg}}.icon-btn:not(:disabled):hover{background:${theme.ctrlHover};border-color:${theme.ctrlBorder};color:${theme.fg}}}
-    button:not(:disabled):active{transform:scale(.98)}
-    :focus-visible{outline:2px solid ${theme.focus};outline-offset:2px}
-    button:disabled{opacity:.55;cursor:default}
-    .backdrop{position:fixed;inset:0;background:rgba(6,10,15,.62);display:flex;align-items:center;justify-content:center;padding:16px;pointer-events:auto}
-    .dialog{width:min(540px,100%);max-height:min(84vh,680px);display:flex;flex-direction:column;background:${theme.barBg};color:${theme.fg};border:1px solid ${theme.ctrlBorder};border-radius:14px;box-shadow:0 20px 56px rgba(0,0,0,.55);font:400 13px/1.5 Vazirmatn,system-ui,-apple-system,Segoe UI,Tahoma,sans-serif;letter-spacing:0;overflow:hidden}
-    .dlg-head{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid ${theme.barBorder}}
-    .dlg-head h2{margin:0;margin-inline-end:auto;font-size:15px;font-weight:600}
-    #usage-open{margin-inline:8px;font-size:12px}
-    #usage-open svg{color:${theme.onBg}}
+  const sectionsUI = ['settings','providers','models','switching','usage','benchmark','help']
+  const action = (id, icon) => `<button type="button" id="${id}">${ICONS[icon]}</button>`
+  modalUi.innerHTML = `<style>${glass}
+    .backdrop{position:fixed;inset:0;background:#060b1466;display:grid;place-items:center;padding:12px;pointer-events:auto}
+    .dialog{width:min(640px,calc(100vw - 24px));height:min(572px,calc(100dvh - 24px));border-radius:24px;
+      display:grid;grid-template-columns:68px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden;
+      --lg-glass:${theme.barBg}f2;--rim:inset 0 1px 0 #ffffff45,inset 0 0 0 1px #ffffff24,0 24px 80px #0005;
+      animation:rise .19s ease;line-height:1.55}
+    .dialog:lang(fa){font-size:15px;line-height:1.65}
+    @media(max-width:540px){.dialog{height:min(688px,calc(100dvh - 24px))}}
+    #rail{display:flex;flex-direction:column;align-items:center;gap:8px;grid-row:1/-1;background:#0002;border-inline-end:1px solid #ffffff15;padding:12px 4px;overflow:auto;scrollbar-width:none}
+    #rail button{width:40px;height:40px;border-radius:14px}
+    #rail-brand{display:flex;align-items:center;justify-content:center;flex:none;width:40px;height:40px;color:${theme.onBg};margin-bottom:12px}
+    #rail-brand svg{width:28px;height:28px}
+    #help-open{margin-top:auto}
+    .dlg-head{display:flex;align-items:center;gap:8px;padding:12px 16px 12px 24px;padding-inline:24px 16px}
+    .dlg-head h2{flex:1;margin:0;font-size:19px;font-weight:600;line-height:1.35}
+    #tip{position:fixed;z-index:3;width:max-content;max-width:min(264px,100vw - 96px,var(--room,100vw));padding:8px 12px;font-size:13px;font-weight:500;
+      border-radius:12px;pointer-events:none;overflow-wrap:anywhere;white-space:pre-line;animation:rise .12s ease;--lg-glass:${theme.ctrlBg}fa}
+    #tip:lang(fa){font-size:15px;line-height:1.65}
+    #tip[data-compact=true]{padding-block:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:none}
+    #tour{text-align:center;align-items:center;justify-content:safe center}
+    #tour-art{display:flex;gap:8px;align-items:center;padding:12px;border-radius:24px;--lg-glass:#ffffff09}
+    #tour-art svg{width:28px;height:28px;margin:8px;color:${theme.muted}}
+    #tour-art svg:first-child{width:40px;height:40px;color:${theme.onBg}}
+    #tour h3,#tour p{margin:0}
+    #tour-copy{max-width:380px;display:grid;gap:8px}
+    #tour-copy p{color:${theme.muted};line-height:1.75}
+    #tour-steps{display:flex;gap:5px}
+    #tour-steps i{background:${theme.ctrlBorder};width:6px;height:6px;border-radius:4px}
+    #tour-steps .current{width:18px;background:${theme.onBg}}
+    #tour-controls{display:flex;gap:16px;align-items:center}
+    [dir=rtl] #tour-prev,[dir=rtl] #tour-next:not([data-finish]){scale:-1 1}
+    #tour-next,#dlg-save,#trial-run{background-color:${theme.onBg};color:${theme.onFg};box-shadow:inset 0 1px 0 #fff6}
+    #switch-list{display:grid;gap:8px}
+    #switch-list label{display:flex;gap:12px;align-items:center;cursor:pointer;padding:12px;border-radius:16px;background:#ffffff06;border:1px solid #ffffff17}
+    #switch-list label:has(:checked){background:${theme.menuSelBg};border-color:${theme.onBg}}
+    #switch-list label:hover{border-color:${theme.muted}}
+    #switch-list svg{width:22px;height:22px;flex:none}
+    #switch-list bdi{overflow-wrap:anywhere}
+    #switch-list small{display:block;color:${theme.muted}}
+    #switch-list input{margin-inline-start:auto;accent-color:${theme.onBg}}
+    .dlg-body{min-width:0;min-height:0;display:flex;flex-direction:column;gap:16px;overflow:auto;overscroll-behavior:contain;padding:4px 24px 20px;scrollbar-width:thin}
+    .dlg-body>*{flex:none;min-width:0}
+    .group{display:flex;flex-direction:column;gap:12px}
+    .group-title{font-size:14px;font-weight:600;margin:0}
+    #sec-behavior{padding-top:16px;border-top:1px solid #ffffff18;margin-top:8px}
+    .dlg-foot{display:flex;align-items:center;gap:8px;padding:12px 20px;border-top:1px solid #ffffff14}
+    .dlg-msg{flex:1;font-size:13px;color:${theme.muted};overflow-wrap:anywhere;max-height:72px;overflow:auto}
+    .dlg-msg.err{color:${theme.danger}}
+    #dlg-test,#c-add,#tour-prev,#usage-refresh{box-shadow:inset 0 0 0 1px ${theme.ctrlBorder};background-image:var(--lg-rim)}
+    #usage-split,#usage-providers{display:grid;gap:8px}
+    #usage-providers>div{display:grid;grid-template-columns:minmax(0,1.3fr) 1fr 1fr;gap:8px;align-items:center}
+    #usage-providers bdi{overflow-wrap:anywhere}
+    #usage-providers bdi:not(:first-child){text-align:end}
+    #usage-period{width:auto}
+    #usage[data-loading=true] #usage-status{min-height:196px;border-radius:18px;background:linear-gradient(#ffffff08 0 0) 0 0/100% 44px no-repeat,linear-gradient(#ffffff05 0 0) 0 64px/100% 136px no-repeat}
+    .dialog :is(small,.field label,.dlg-msg,#usage small,#usage-note,#usage-status,#cli-status):lang(fa){font-size:15px;letter-spacing:0}
+    @media(max-width:540px),(max-height:410px){
+      .dialog{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto}
+      #rail{flex-direction:row;justify-content:space-between;grid-row:2;gap:0;padding:4px 8px;margin:0 12px 12px;border:0;border-radius:16px}
+      #rail-brand{display:none}
+      #rail button{width:32px;height:36px;border-radius:12px}
+      .dlg-head{padding:8px 12px 8px 16px;padding-inline:16px 12px}
+      .dlg-body{padding-inline:16px}
+      .dlg-foot{padding:8px 16px}
+    }
     #usage{gap:14px;font-variant-numeric:tabular-nums}
     #usage .row{justify-content:space-between}
-    #usage .seg button[aria-pressed=true]{color:${theme.onFg};background:${theme.onBg};border-color:${theme.onBg}}
-    #usage-summary,#usage-breakdown{display:grid;grid-template-columns:1.35fr 1fr .7fr;gap:8px}
+    #usage-summary,#usage-breakdown{display:grid;grid-template-columns:1.35fr 1fr .7fr;gap:8px;overflow-wrap:anywhere}
     #usage-summary>div,#usage-breakdown>div{display:grid;grid-row:span 2;grid-template-rows:subgrid;row-gap:0}
     #usage-breakdown{border-block:1px solid ${theme.barBorder};padding:12px 0}
     #usage small,#usage-note,#usage-status{font-size:12px;color:${theme.muted}}
     #usage-summary bdi,#usage-breakdown bdi{display:block;font-weight:550;font-size:15px}
     #usage-summary bdi{font-size:clamp(17px,4.6vw,24px)}
-    #usage-summary>div:nth-child(2) bdi{color:${theme.onBg}}
     #usage-data{display:grid;gap:14px}
     #usage-chart{position:relative;direction:ltr;margin:4px 8px 0 52px}
     #usage-plot{display:block;width:100%;height:146px;overflow:visible}
@@ -404,15 +574,12 @@
     #usage-detail span::before{content:'';width:14px;border-top:2px solid ${theme.onBg}}
     #usage-detail span:last-child::before{border-top:2px dashed #b6baff}
     #usage-status{padding:38px 0;text-align:center}
-    @media(max-width:470px){#usage-summary,#usage-breakdown{grid-template-columns:1.23fr 1.1fr .8fr}#usage-breakdown bdi{font-size:13px}#usage .seg button{padding-inline:6px}}
-    .dlg-body{padding:14px 16px;overflow-y:auto;display:flex;flex-direction:column;gap:16px}
-    .group{display:flex;flex-direction:column;gap:8px}
-    .group-title{font-size:12px;font-weight:600;color:${theme.muted};margin:0}
-    .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    @media(max-width:470px){#usage-summary,#usage-breakdown{grid-template-columns:1.23fr 1.1fr .8fr}#usage-breakdown bdi{font-size:13px}}
+    .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
     .field{display:flex;flex-direction:column;gap:4px;min-width:0}
     .field label{font-size:12px;color:${theme.muted}}
     .row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-    input[type=text],input[type=password],select{width:100%;min-height:32px;padding:4px 10px;background:${theme.inputBg};color:${theme.fg};border:1px solid ${theme.ctrlBorder};border-radius:${theme.ctrlRadius};font:inherit;letter-spacing:0}
+    input[type=text],input[type=password],select{width:100%;min-height:36px;padding:4px 12px;background:${theme.inputBg};color:${theme.fg};border:1px solid ${theme.ctrlBorder};border-radius:12px;font:inherit;letter-spacing:0}
     select{padding-inline:8px;cursor:pointer}
     @media(hover:hover){select:enabled:hover{border-color:${theme.fg}}}
     select:enabled:active{background:${theme.ctrlHover}}
@@ -432,39 +599,49 @@
     #trial-actions{border-block-start:1px solid ${theme.barBorder};padding-top:12px;margin-top:4px}
     #trial-status:empty{display:none}
     input::placeholder{color:${theme.muted};opacity:1}
-    .seg{display:flex;flex-wrap:wrap;gap:4px}
-    .seg button{min-height:28px;padding:2px 9px;font-size:12px}
-    .seg button[aria-checked=true]{background:${theme.onBg};color:${theme.onFg};border-color:${theme.onBg};font-weight:500}
-    .prov-card{padding:10px;border:1px solid ${theme.barBorder};border-radius:10px;background:${theme.ctrlBg};display:flex;flex-direction:column;gap:8px}
-    .prov-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:500}
-    .pill-ok{font-size:11px;color:${theme.onFg};background:${theme.onBg};padding:1px 7px;border-radius:999px;font-weight:500}
-    .chk-row{display:inline-flex;align-items:center;gap:8px;cursor:pointer;user-select:none}
-    .chk-row input{accent-color:${theme.onBg};width:15px;height:15px;margin:0;cursor:pointer}
-    .custom-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border:1px solid ${theme.barBorder};border-radius:8px;background:${theme.ctrlBg}}
-    .custom-meta{min-width:0;display:flex;flex-direction:column}
-    .custom-meta small{color:${theme.muted};font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    .btn-primary{background:${theme.onBg};color:${theme.onFg};border-color:${theme.onBg};font-weight:500}
-    @media (hover:hover){.btn-primary:not(:disabled):hover{background:${theme.onBg};border-color:${theme.fg}}}
-    .btn-sm{min-height:26px;padding:2px 8px;font-size:12px}
-    .dlg-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:12px 16px;border-top:1px solid ${theme.barBorder}}
-    .dlg-msg{font-size:12px;color:${theme.muted};overflow-wrap:anywhere}
-    .dlg-msg.err{color:${theme.danger}}
+    .seg{display:flex;flex-wrap:wrap;gap:4px;background:#0003;border-radius:14px;padding:4px}
+    .seg label{flex:1;display:grid;place-items:center;position:relative;padding:6px 8px;border-radius:10px;font-size:13px;cursor:pointer}
+    .seg input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+    .seg label:has(:focus-visible){outline:2px solid ${theme.focus}}
+    .seg label:hover{background:#ffffff12}
+    .seg label:has(:checked){background:${theme.menuSelBg};color:${theme.onBg};box-shadow:inset 0 0 0 1px ${theme.onBg}}
+    .seg label:lang(fa){font-size:15px}
+    .prov-card{padding:12px;border:1px solid #ffffff14;border-radius:16px;background:#ffffff05;display:flex;flex-direction:column;gap:12px}
+    .prov-head,.custom-item{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:500}
+    .pill-ok,#usage-summary>div:first-child bdi{color:${theme.onBg}}
+    .pill-ok svg{display:block;width:20px;height:20px}
+    .chk-row{display:flex;align-items:center;justify-content:space-between;gap:16px;cursor:pointer;user-select:none;min-height:32px}
+    .chk-row input{appearance:none;order:1;position:relative;width:40px;height:24px;flex:none;margin:0;cursor:pointer;border-radius:16px;border:1px solid ${theme.ctrlBorder};background:${theme.inputBg};transition:background-color .15s}
+    .chk-row input::after{content:"";position:absolute;inset-block-start:3px;inset-inline-start:3px;width:16px;height:16px;border-radius:50%;background:${theme.fg};transition:translate .16s ease}
+    .chk-row input:checked{background:${theme.onBg};border-color:${theme.onBg}}
+    .chk-row input:checked::after{translate:16px;background:${theme.onFg}}
+    [dir=rtl] .chk-row input:checked::after{translate:-16px}
+    .chk-row:hover input{border-color:${theme.fg}}
+    .custom-meta{min-width:0;display:grid;overflow-wrap:anywhere}
+    .custom-meta small{color:${theme.muted};overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    @media(max-width:440px){.grid2{grid-template-columns:minmax(0,1fr)}}
+    @media(forced-colors:active){.chk-row input{appearance:auto}.chk-row input::after{display:none}}
   </style>
+  <div id="tip" class="lg-glass" role="tooltip" hidden></div>
   <div id="backdrop" class="backdrop" hidden>
-    <div id="dialog" class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title" lang="en" dir="ltr">
-      <div class="dlg-head">
-        <h2 id="dlg-title"></h2>
-        <button id="usage-open" type="button" aria-controls="usage"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2v12h12M5 10l3-4 3 2 3-5"/></svg><span></span></button>
-        <button id="dlg-close" class="icon-btn" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+    <div id="dialog" class="dialog lg-glass" data-variant="regular" role="dialog" aria-modal="true" aria-labelledby="dlg-title" lang="en" dir="ltr">
+      <nav id="rail"><span id="rail-brand">${ICONS.brand}</span>${sectionsUI.map(k => action(k+'-open',k)).join('')}</nav>
+      <div class="dlg-head"><h2 id="dlg-title"></h2>${action('dlg-close','close')}</div>
+      <div class="dlg-body" id="tour" hidden>
+        <div id="tour-art" class="lg-glass"></div>
+        <div id="tour-copy" aria-live="polite"><h3></h3><p></p></div>
+        <div id="tour-steps" aria-hidden="true"></div>
+        <div id="tour-controls">${action('tour-prev','previous')}<bdi id="tour-count" dir="ltr"></bdi>${action('tour-next','next')}</div>
+      </div>
+      <div class="dlg-body" id="switching" hidden>
+        <small id="switch-hint"></small><div id="switch-list" role="radiogroup"></div>
       </div>
       <div class="dlg-body" id="usage" hidden>
-        <div class="row">
-          <div class="seg" id="usage-period"><button type="button" data-days="7"></button><button type="button" data-days="30"></button><button type="button" data-days="90"></button></div>
-          <button type="button" class="icon-btn" id="usage-refresh"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 6A5.7 5.7 0 1 0 13 11M13.5 2v4h-4"/></svg></button>
-        </div>
+        <div class="row"><select id="usage-period">${[7,30,90].map(days=>`<option value="${days}"></option>`).join('')}</select>
+          ${action('usage-refresh','retry')}</div>
         <div id="usage-status" role="status"></div>
         <div id="usage-data" hidden>
-          <div id="usage-summary"></div>
+          <small id="usage-caption"></small><div id="usage-summary"></div>
           <div id="usage-chart">
             <svg id="usage-plot" aria-hidden="true"></svg>
             <input id="usage-day" type="range" min="0" step="1">
@@ -472,6 +649,7 @@
           </div>
           <div id="usage-detail" class="row"><time></time><span></span><span></span></div>
           <div id="usage-breakdown"></div>
+          <div id="usage-split"></div><div id="usage-providers"></div>
           <small id="usage-note"></small>
         </div>
         <section id="quota" hidden aria-labelledby="quota-label">
@@ -479,55 +657,46 @@
           <small id="quota-balance"></small>
           <div id="quota-metrics"></div>
           <small id="quota-samples"></small>
-          <small id="quota-hint"></small>
+          <small id="quota-hint"></small><small id="caution"></small>
           <div class="row" id="trial-actions"><h3 id="trial-title"></h3><button type="button" id="trial-run"></button></div>
           <small id="trial-status" role="status"></small>
           <div id="quota-compare"></div>
           <div class="row" id="quota-net"></div>
-          <small id="trial-info"></small>
+          <small id="trial-range"></small><small id="trial-info"></small>
         </section>
       </div>
       <div class="dlg-body" id="settings-body">
-        <div class="group">
+        <div class="group" id="general">
           <h3 id="sec-lang" class="group-title"></h3>
           <div class="field"><label id="lbl-ui-lang"></label>
             <div id="seg-ui-lang" class="seg" role="radiogroup" aria-labelledby="lbl-ui-lang">
-              <button type="button" role="radio" data-val="en" aria-checked="true">English</button>
-              <button type="button" role="radio" data-val="zh" aria-checked="false">中文</button>
-              <button type="button" role="radio" data-val="fa" aria-checked="false">فارسی</button>
-              <button type="button" role="radio" data-val="es" aria-checked="false">Español</button>
+              <label lang="en"><input type="radio" name="ui" value="en">English</label>
+              <label lang="zh"><input type="radio" name="ui" value="zh">中文</label>
+              <label lang="fa"><input type="radio" name="ui" value="fa">فارسی</label>
+              <label lang="es"><input type="radio" name="ui" value="es">Español</label>
             </div>
           </div>
           <div class="field"><label id="lbl-chat-lang" for="custom-lang"></label>
             <div id="seg-chat-lang" class="seg" role="radiogroup" aria-labelledby="lbl-chat-lang">
-              <button type="button" role="radio" data-val="fa" aria-checked="true">فارسی</button>
-              <button type="button" role="radio" data-val="zh" aria-checked="false">中文</button>
-              <button type="button" role="radio" data-val="es" aria-checked="false">Español</button>
+              <label lang="fa"><input type="radio" name="chat" value="fa">فارسی</label>
+              <label lang="zh"><input type="radio" name="chat" value="zh">中文</label>
+              <label lang="es"><input type="radio" name="chat" value="es">Español</label>
             </div>
             <input id="custom-lang" type="text" maxlength="32" autocomplete="off">
           </div>
+          <h3 class="group-title" id="sec-behavior"></h3>
           <label class="chk-row"><input id="review" type="checkbox"><span id="lbl-review"></span></label>
           <label class="chk-row"><input id="reply-en" type="checkbox"><span id="lbl-reply-en"></span></label>
           <label class="chk-row"><input id="block-sensitive" type="checkbox" checked><span id="lbl-block-sensitive"></span></label>
         </div>
-        <div class="group">
+        <div class="group" id="providers" hidden>
           <h3 id="sec-keys" class="group-title"></h3>
-          <div class="prov-card">
-            <div class="prov-head"><span>OpenRouter</span><span id="or-badge" class="pill-ok" hidden></span></div>
-            <div class="grid2">
-              <div class="field"><input id="key-or" type="password" dir="ltr" autocomplete="off"></div>
-              <div class="field"><input id="mod-or" type="text" dir="ltr"></div>
-            </div>
-            <div class="row"><button id="clr-or" class="btn-sm" type="button" hidden></button></div>
-          </div>
-          <div class="prov-card">
-            <div class="prov-head"><span>NVIDIA Build</span><span id="nv-badge" class="pill-ok" hidden></span></div>
-            <div class="grid2">
-              <div class="field"><input id="key-nv" type="password" dir="ltr" autocomplete="off"></div>
-              <div class="field"><input id="mod-nv" type="text" dir="ltr"></div>
-            </div>
-            <div class="row"><button id="clr-nv" class="btn-sm" type="button" hidden></button></div>
-          </div>
+          ${[['or','OpenRouter'],['nv','NVIDIA Build']].map(([id,name]) => `<div class="field">
+            <label class="prov-head" for="key-${id}"><bdi>${name}</bdi><span id="${id}-badge" class="pill-ok" hidden>${ICONS.save}</span></label>
+            <div class="row"><input id="key-${id}" type="password" dir="ltr" autocomplete="off" style="flex:1;min-width:120px">
+            <button id="clr-${id}" type="button" hidden>${ICONS.remove}</button></div></div>`).join('')}
+        </div>
+        <div class="group" id="models" hidden>
           <div class="prov-card">
             <div class="prov-head"><span id="sec-cli"></span></div>
             ${[['cdx','Codex'],['agy','Antigravity']].map(([id, name]) => `<div class="grid2 cli-row">
@@ -539,8 +708,14 @@
             </div>`).join('')}
             <small id="cli-status" role="status"></small>
           </div>
+          <h3 class="group-title" id="api-models"></h3>
+          <div class="grid2">
+            <div class="field"><label for="mod-or">OpenRouter</label><input id="mod-or" type="text" dir="ltr"></div>
+            <div class="field"><label for="mod-nv">NVIDIA Build</label><input id="mod-nv" type="text" dir="ltr"></div>
+          </div>
+          <div id="custom-models" class="group"></div>
         </div>
-        <div class="group">
+        <div class="group" id="custom" hidden>
           <h3 id="sec-custom" class="group-title"></h3>
           <div id="custom-list" class="group"></div>
           <div class="prov-card">
@@ -557,11 +732,8 @@
         </div>
       </div>
       <div class="dlg-foot">
-        <div class="row">
-          <button id="dlg-save" class="btn-primary" type="button"></button>
-          <button id="dlg-test" type="button"></button>
-        </div>
         <span id="dlg-msg" class="dlg-msg" role="status"></span>
+        ${action('dlg-test','test')}${action('dlg-save','save')}
       </div>
     </div>
   </div>`
@@ -587,11 +759,12 @@
     return c
   }
   function setupSeg(group, onPick) {
-    let val = group.querySelector('[aria-checked=true]')?.dataset.val || ''
-    const btns = [...group.querySelectorAll('button[role=radio]')]
-    const sync = () => { for (const b of btns) b.setAttribute('aria-checked', String(b.dataset.val === val)) }
-    for (const b of btns) b.onclick = e => { e.stopPropagation(); val = b.dataset.val; sync(); onPick?.(val) }
-    Object.defineProperty(group, 'value', {get: () => val, set: v => { val = btns.some(b => b.dataset.val === v) ? v : ''; sync() }})
+    const choices = [...group.querySelectorAll('input')]
+    for (const input of choices) input.onchange = () => onPick?.(input.value)
+    Object.defineProperty(group, 'value', {
+      get: () => group.querySelector(':checked')?.value || '',
+      set: v => { for (const input of choices) input.checked = input.value === v },
+    })
     return group
   }
   const selUiLang = setupSeg(segUiLang)
@@ -614,15 +787,77 @@
   const options = {capture: true, signal: events.signal}
 
   // Custom accessible upward-opening popovers avoid Electron's native <select> blur-close bug in Antigravity.
+  const tip = $('#tip')
+  let tipTarget
+  function hideTip() {
+    tip.hidden = true
+    tipTarget = null
+  }
+  function placeBubble(bubble, button, box) {
+    const r = button.getBoundingClientRect()
+    const onRight = box && r.left >= box.right
+    const onLeft = box && r.right <= box.left
+    const room = onRight ? innerWidth - r.right - 20 : onLeft ? r.left - 20 : 0
+    bubble.style.setProperty('--room', room >= 144 ? room + 'px' : '100vw')
+    const compact = !!box && bar.dataset.compact === 'true'
+    if (bubble === tip && tip.dataset.compact !== String(compact)) tip.dataset.compact = String(compact)
+    bubble.style.maxHeight = compact ? Math.max(box.top, innerHeight - box.bottom) + 'px' : ''
+    const w = bubble.offsetWidth, h = bubble.offsetHeight
+    const right = room >= w ? onRight : r.left < innerWidth / 2
+    const x = Math.max(8, Math.min(innerWidth - w - 8, right ? r.right + 12 : r.left - w - 12))
+    let y = bubble === status ? r.top - h - 8 : r.top + (r.height - h) / 2
+    y = Math.max(8, Math.min(innerHeight - h - 8, y))
+    // At a window edge, move past the composer before using the inward side.
+    if (box && x < box.right && x + w > box.left && y < box.bottom && y + h > box.top) {
+      const above = box.top >= h + 16 || box.top >= innerHeight - box.bottom
+      y = above ? Math.max(0, box.top - h - 8) : Math.min(innerHeight - h, box.bottom + 8)
+    }
+    if (box && bubble === tip && status.textContent) {
+      const s = status.getBoundingClientRect()
+      if (x < s.right && x + w > s.left && y < s.bottom && y + h > s.top) {
+        if (s.top < h + 16) return hideTip()
+        y = s.top - h - 8
+      }
+    }
+    bubble.style.left = x + 'px'
+    bubble.style.top = y + 'px'
+  }
+  function showTip(button) {
+    if (!button?.ariaLabel || !button.getClientRects().length) return
+    tipTarget = button
+    tip.lang = uiLang
+    tip.dir = tr('dir')
+    tip.textContent = button.ariaLabel
+    tip.hidden = false
+    placeBubble(tip, button, button.getRootNode() === ui && activeBox?.getBoundingClientRect())
+  }
+  function tooltips(root) {
+    root.addEventListener('pointerover', e => {
+      if (e.pointerType === 'mouse') showTip(e.target.closest?.('button'))
+    })
+    root.addEventListener('focusin', e => {
+      if (e.target.matches('button:focus-visible')) showTip(e.target)
+    })
+    for (const type of ['pointerout','focusout','pointerdown','scroll']) root.addEventListener(type, hideTip, true)
+  }
+  tooltips(ui)
+  tooltips(modalUi)
+  window.addEventListener('scroll', hideTip, {capture:true, passive:true, signal:events.signal})
   const menus = []
   function setupDropdown(btn, itemsFn, initialVal, onSelect) {
-    const wrap = btn.parentElement
-    const menu = wrap.querySelector('.dd-menu')
-    const label = btn.querySelector('.dd-label')
+    const menu = $('#' + btn.getAttribute('aria-controls'))
+    const icon = item => {
+      if (btn === mode || ['OpenRouter','NVIDIA','Codex','Antigravity'].includes(item.value)) return ICONS[item.value]
+      const hash = parseInt(hashText(item.value), 36)
+      const dots = Array.from({length: 9}, (_, i) => (hash & (1 << i)) || i === 4
+        ? `<circle cx="${6 + i%3*6}" cy="${6 + Math.floor(i/3)*6}" r="2" fill="currentColor"/>` : '').join('')
+      return `<svg viewBox="0 0 24 24" aria-hidden="true">${dots}</svg>`
+    }
     let current = initialVal
     let items = itemsFn()
 
     function close() {
+      if (menu.contains(tipTarget)) hideTip()
       menu.hidden = true
       btn.setAttribute('aria-expanded', 'false')
     }
@@ -633,8 +868,10 @@
       const item = items.find(x => x.value === current) || items[0]
       if (!item) return
       current = item.value
-      label.textContent = item.label
-      btn.title = item.title || item.label
+      btn.innerHTML = icon(item)
+      const title = tr(btn === provider ? 'providerAria' : 'modeAria')
+      menu.setAttribute('aria-label', title)
+      btn.setAttribute('aria-label', title + ' · ' + item.label + ' · ' + item.title)
       btn.dataset.value = current
       for (const opt of menu.children) opt.setAttribute('aria-selected', String(opt.dataset.value === current))
     }
@@ -647,15 +884,8 @@
         opt.className = 'dd-opt'
         opt.setAttribute('role', 'option')
         opt.dataset.value = item.value
-        opt.title = item.title || item.label
-        const span = document.createElement('span')
-        span.textContent = item.label
-        opt.append(span)
-        if (item.meta) {
-          const small = document.createElement('small')
-          small.textContent = item.meta
-          opt.append(small)
-        }
+        opt.innerHTML = icon(item)
+        opt.setAttribute('aria-label', item.label + ' · ' + item.title)
         opt.onclick = e => {
           e.stopPropagation()
           if (btn.disabled) { close(); return }
@@ -670,37 +900,36 @@
       }
       sync()
     }
-    btn.onclick = e => {
-      e.stopPropagation()
+    function open() {
       if (btn.disabled) return
-      const opening = menu.hidden
       closeOthers()
-      menu.hidden = !opening
-      btn.setAttribute('aria-expanded', String(opening))
+      menu.hidden = false
+      btn.setAttribute('aria-expanded', 'true')
+      btn.positionMenu()
+      const selected = menu.querySelector('[aria-selected=true]')
+      selected?.focus({preventScroll:true})
+      if (selected) menu.scrollTop = selected.offsetTop - menu.clientHeight/2 + 18
     }
-    wrap.addEventListener('keydown', e => {
+    btn.positionMenu = () => {
+      if (menu.hidden) return
+      const r = btn.getBoundingClientRect()
+      menu.style.left = (r.left > innerWidth/2 ? r.left - 62 : r.right + 14) + 'px'
+      menu.style.top = Math.max(8, Math.min(innerHeight - 8, r.bottom + 6) - menu.offsetHeight) + 'px'
+    }
+    btn.onclick = () => menu.hidden ? open() : close()
+    for (const el of [btn, menu]) el.addEventListener('keydown', e => {
+      if (e.key === 'Tab' && !menu.hidden) { close(); btn.focus(); return }
       if (e.key === 'Escape' && !menu.hidden) {
         e.preventDefault(); e.stopPropagation(); close(); btn.focus(); return
       }
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
         e.preventDefault(); e.stopPropagation()
+        if (menu.hidden) { open(); return }
         const opts = [...menu.children]
-        if (menu.hidden) {
-          if (btn.disabled) return
-          closeOthers()
-          menu.hidden = false
-          btn.setAttribute('aria-expanded', 'true')
-          const curOpt = opts.find(o => o.dataset.value === current) || opts[0]
-          curOpt?.focus()
-          return
-        }
-        const idx = opts.indexOf(ui.activeElement)
-        const nextIdx = idx < 0 ? 0 : (idx + (e.key === 'ArrowDown' ? 1 : -1) + opts.length) % opts.length
-        opts[nextIdx]?.focus()
+        const i = opts.indexOf(ui.activeElement)
+        opts[e.key === 'Home' ? 0 : e.key === 'End' ? opts.length-1 :
+          (i + (e.key === 'ArrowDown' ? 1 : -1) + opts.length) % opts.length]?.focus()
       }
-    })
-    wrap.addEventListener('focusout', e => {
-      if (!menu.hidden && !wrap.contains(e.relatedTarget)) close()
     })
     Object.defineProperty(btn, 'value', {
       get: () => current,
@@ -711,16 +940,22 @@
     rebuild()
   }
   document.addEventListener('pointerdown', e => {
-    if (!e.composedPath().includes(host)) for (const close of menus) close()
+    if (!e.composedPath().includes(host) && !e.composedPath().includes(modalHost)) closeBar()
   }, {capture: true, signal: events.signal})
   ui.addEventListener('pointerdown', e => {
-    if (!e.target.closest?.('.dd')) for (const close of menus) close()
+    if (!e.target.closest?.('.dd,.dd-menu')) for (const close of menus) close()
   }, {signal: events.signal})
+  ui.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); closeBar(); collapse.focus() }
+    e.stopPropagation()
+  })
+  ui.addEventListener('focusout', e => {
+    if (e.relatedTarget && !ui.contains(e.relatedTarget) && e.relatedTarget !== modalHost && backdrop.hidden) closeBar()
+  })
 
   const providerItems = () => Object.entries(providerMap).map(([name, model]) => ({
     value: name,
     label: name,
-    meta: model.split('/').at(-1).slice(0, 14),
     title: name === 'Codex' && providerInfo.efforts?.Codex ? model + ' · ' + providerInfo.efforts.Codex : model,
   }))
   const modeItems = () => [
@@ -786,7 +1021,7 @@
   const unfinished = new Map()
   let choices = new Map(), seenIds = new Set(), knownThread = false
   let showAll = false
-  let on = false, collapsed = false, sending = false, replay = false, generation = 0, seq = 0, storeSeq = 0
+  let on = false, collapsed = true, sending = false, replay = false, generation = 0, seq = 0, storeSeq = 0
   let activeBox, route = location.href, draft, baseline = true, baselineCount = 0, baselineSettleAt = Date.now(), lastSendAt = 0, lastTickAt = 0
   let settleTimer = null
   let pendingSend = null
@@ -836,7 +1071,7 @@
   }
 
   function saveAppState() {
-    postStore({type: 'save', appState: {on, provider: provider.value, mode: mode.value, review: review.checked, replyEn: replyEn.checked, blockSensitive: blockSensitive.checked, collapsed, uiLang, targetLang}})
+    postStore({type: 'save', appState: {on, provider: provider.value, mode: mode.value, review: review.checked, replyEn: replyEn.checked, blockSensitive: blockSensitive.checked, uiLang, targetLang}})
   }
 
   setupDropdown(provider, providerItems, t3 ? 'Codex' : 'Antigravity', () => {
@@ -901,7 +1136,6 @@
     if (typeof initial.appState.review === 'boolean') review.checked = initial.appState.review
     if (typeof initial.appState.replyEn === 'boolean') replyEn.checked = initial.appState.replyEn
     if (typeof initial.appState.blockSensitive === 'boolean') blockSensitive.checked = initial.appState.blockSensitive
-    if (typeof initial.appState.collapsed === 'boolean') collapsed = initial.appState.collapsed
     if (initial.appState.uiLang && initial.appState.uiLang in I18N) uiLang = initial.appState.uiLang
     const savedTarget = cleanLang(initial.appState.targetLang)
     if (savedTarget && savedTarget !== 'en') targetLang = savedTarget
@@ -939,21 +1173,34 @@
 
   function renderCustomList() {
     customListEl.replaceChildren()
+    const customModels = $('#custom-models')
+    customModels.replaceChildren()
     for (const [idx, item] of draftCustom.entries()) {
       const row = document.createElement('div')
       row.className = 'custom-item'
       const meta = document.createElement('div')
       meta.className = 'custom-meta'
       const title = document.createElement('span')
-      title.textContent = `${item.name} · ${item.model}`
+      title.dir = 'auto'
+      title.textContent = item.name
+      const modelField = document.createElement('label')
+      modelField.className = 'field'
+      const input = document.createElement('input')
+      input.type = 'text'
+      input.dir = 'ltr'
+      input.maxLength = 120
+      input.value = item.model
+      input.oninput = () => { item.model = input.value.trim() }
+      modelField.append(item.name, input)
+      customModels.append(modelField)
       const sub = document.createElement('small')
       sub.dir = 'ltr'
-      sub.textContent = item.url + (item.hasKey || item.newKey ? ' · key set' : '')
+      sub.textContent = item.url + (item.newKey ? ' · ' + tr('pendingKey') : item.hasKey ? ' · ' + tr('keySet') : '')
       meta.append(title, sub)
       const rm = document.createElement('button')
       rm.type = 'button'
       rm.className = 'btn-sm'
-      rm.textContent = tr('remove')
+      rm.innerHTML = ICONS.remove
       rm.setAttribute('aria-label', tr('remove') + ' ' + item.name)
       rm.onclick = () => { draftCustom.splice(idx, 1); renderCustomList() }
       row.append(meta, rm)
@@ -965,18 +1212,21 @@
     const dir = tr('dir')
     bar.lang = dialog.lang = uiLang
     bar.dir = dialog.dir = dir
-    provider.setAttribute('aria-label', tr('providerAria'))
-    mode.setAttribute('aria-label', tr('modeAria'))
+    provider.rebuild()
     mode.rebuild()
-    last.title = tr('lastBtn')
-    last.setAttribute('aria-label', tr('lastBtn'))
-    restore.title = tr('restoreBtn')
-    restore.setAttribute('aria-label', tr('restoreBtn'))
-    settingsBtn.title = tr('settings')
-    settingsBtn.setAttribute('aria-label', tr('settings'))
-    usageView(false)
-    dlgClose.title = tr('close')
-    dlgClose.setAttribute('aria-label', tr('close'))
+    for (const k of sectionsUI) $('#' + k + '-open').ariaLabel = tr(k)
+    $('#rail').ariaLabel = tr('settingsTitle')
+    last.ariaLabel = tr('lastBtn')
+    restore.ariaLabel = tr('restoreBtn')
+    settingsBtn.ariaLabel = tr('settings')
+    $('#help').ariaLabel = tr('help')
+    $('#sec-behavior').textContent = tr('secBehavior')
+    $('#api-models').textContent = tr('apiModels')
+    $('#switch-hint').textContent = tr('switchNote')
+    $('#switch-list').ariaLabel = tr('switching')
+    $('#usage-period').ariaLabel = tr('period')
+    $('#usage-caption').textContent = tr('both')
+    $('#caution').textContent = tr('caution')
     $('#sec-lang').textContent = tr('secLang')
     $('#lbl-ui-lang').textContent = tr('uiLang')
     $('#lbl-chat-lang').textContent = tr('chatLang')
@@ -987,7 +1237,7 @@
     $('#sec-keys').textContent = tr('secKeys')
     $('#sec-cli').textContent = tr('secCli')
     $('#sec-custom').textContent = tr('secCustom')
-    clrOr.textContent = clrNv.textContent = tr('clearKey')
+    for (const badge of [orBadge, nvBadge]) badge.ariaLabel = tr('keySet')
     for (const [name, key, model, clear] of [['OpenRouter', keyOr, modOr, clrOr], ['NVIDIA', keyNv, modNv, clrNv]]) {
       key.setAttribute('aria-label', name + ' ' + tr('keyPlaceholder'))
       model.setAttribute('aria-label', name + ' ' + tr('modelLabel'))
@@ -999,9 +1249,10 @@
     cKey.placeholder = tr('keyOptPh')
     for (const field of [cName, cModel, cKey]) field.setAttribute('aria-label', field.placeholder)
     cUrl.setAttribute('aria-label', 'API URL')
-    cAdd.textContent = tr('addCustom')
-    dlgSave.textContent = tr('saveBtn')
-    dlgTest.textContent = tr('testBtn')
+    cAdd.innerHTML = ICONS.add
+    cAdd.ariaLabel = tr('addCustom')
+    dlgSave.ariaLabel = tr('saveBtn')
+    dlgTest.ariaLabel = tr('testBtn') + ' · ' + provider.value
     for (const r of rows.values()) updateButton(r)
   }
 
@@ -1048,7 +1299,7 @@
       }
     }
     const status = $('#cli-status')
-    status.textContent = !cliData ? tr('loading') : cliFields.some(([n]) => !Object.keys(cliData.catalog?.[n] || {}).length) ? tr('manualModel') : ''
+    status.textContent = !cliData ? tr('loadingModels') : cliFields.some(([n]) => !Object.keys(cliData.catalog?.[n] || {}).length) ? tr('manualModel') : ''
     status.hidden = !status.textContent
   }
 
@@ -1058,13 +1309,11 @@
     keyOr.value = ''
     keyOr.placeholder = hk.OpenRouter ? tr('keySaved') : tr('keyPlaceholder')
     orBadge.hidden = !hk.OpenRouter
-    orBadge.textContent = hk.OpenRouter ? '✓' : ''
     clrOr.hidden = !hk.OpenRouter
     modOr.value = bm.OpenRouter || 'openrouter/free'
     keyNv.value = ''
     keyNv.placeholder = hk.NVIDIA ? tr('keySaved') : tr('keyPlaceholder')
     nvBadge.hidden = !hk.NVIDIA
-    nvBadge.textContent = hk.NVIDIA ? '✓' : ''
     clrNv.hidden = !hk.NVIDIA
     modNv.value = bm.NVIDIA || 'qwen/qwen4-35b-a3b'
     populateCli()
@@ -1072,21 +1321,21 @@
     renderCustomList()
   }
 
-  const usagePanel = $('#usage'), usageButton = $('#usage-open'), refresh = $('#usage-refresh')
+  const usagePanel = $('#usage'), refresh = $('#usage-refresh')
   const scrub = $('#usage-day'), plot = $('#usage-plot'), usageStatus = $('#usage-status')
   let historyData, period = 7, usageRequest = 0
   let trialPending = false, trialArmed = false, trialError = false
 
   function drawQuota(locale, number) {
     const q = historyData?.quota, stats = q?.periods?.[period]
-    $('#quota').hidden = !q || provider.value !== 'Antigravity'
+    $('#quota').hidden = panel !== 'benchmark' || !q || provider.value !== 'Antigravity'
     if ($('#quota').hidden) return
     const percent = new Intl.NumberFormat(locale, {style:'percent', maximumSignificantDigits:3}).format
     const pct = points => percent(points / 100)
     const metric = (label, amount) => '<div class="row"><span>' + tr(label) + '</span><bdi dir="ltr">' + pct(amount) + '</bdi></div>'
     $('#quota-label').textContent = tr('weekly')
     $('#quota-model').textContent = q.model + (q.effort && !q.model.endsWith('-' + q.effort) ? ' · ' + q.effort : '')
-    const at = q.meter && new Intl.DateTimeFormat(locale, {dateStyle:'short',timeStyle:'short'}).format(q.meter.at * 1000)
+    const at = q.meter && new Intl.DateTimeFormat(locale, {dateStyle:'short',timeStyle:'short',timeZone:uiLang==='fa'?'Asia/Tehran':undefined}).format(q.meter.at * 1000)
     const isolated = text => {
       const bdi = document.createElement('bdi')
       bdi.dir = 'ltr'
@@ -1104,19 +1353,25 @@
     const compare = stats?.comparison, busy = trialPending || q.running
     $('#trial-title').textContent = tr('trial')
     $('#trial-run').disabled = !!busy || !q.available
-    $('#trial-run').textContent = tr(trialArmed ? 'confirmTrial' : 'runTrial')
+    $('#trial-run').ariaLabel = tr(trialArmed ? 'confirmTrial' : 'runTrial')
+    $('#trial-run').innerHTML = busy ? ICONS.spinner : trialArmed ? ICONS.save : ICONS.run
     $('#trial-status').textContent = busy ? tr('running') : trialError ? tr('trialError') : ''
-    $('#trial-info').textContent = (compare ? tr('trials') + ' ' + number(compare.count) + ' · ' : '') +
+    $('#trial-info').textContent = tr('confirmTrial') + ' · ' + (compare ? tr('trials') + ' ' + number(compare.count) + ' · ' : '') +
       (compare?.count === 1 && !trialArmed ? tr('trialLimit') : tr('trialHint'))
     $('#quota-net').hidden = $('#quota-compare').hidden = !compare
+    $('#trial-range').hidden = !compare || compare.count < 2 || !Number.isFinite(compare.netMin) || !Number.isFinite(compare.netMax)
+    if (!$('#trial-range').hidden) $('#trial-range').replaceChildren(tr('range') + '  ', isolated(pct(compare.netMin) + ' – ' + pct(compare.netMax)))
     if (!compare) return
     const entries = [['directFa',compare.fa],['directEn',compare.en],['previous',compare.en + compare.previous],
       ['updated',compare.en + compare.updated],['localHit',compare.en + compare.cache]]
-    const peak = Math.max(...entries.map(([,v]) => v))
+    const peak = Math.max(Number.EPSILON, ...entries.map(([,v]) => v))
     $('#quota-compare').innerHTML = entries.map(([label, amount]) =>
       '<div class="' + (label === 'updated' ? 'optimized' : '') + '">' + metric(label, amount) +
       '<i aria-hidden="true" style="width:' + (amount * 100 / peak) + '%"></i></div>').join('')
-    $('#quota-net').replaceChildren(tr(compare.net < 0 ? 'netExtra' : 'netSaved'), isolated(pct(Math.abs(compare.net))), tr('vsFa'))
+    const mixed = !compare.net || (compare.netMin <= 0 && compare.netMax >= 0)
+    $('#quota-net').style.color = mixed ? theme.muted : compare.net < 0 ? theme.danger : theme.onBg
+    if (mixed) $('#quota-net').textContent = tr('mixed')
+    else $('#quota-net').replaceChildren(tr(compare.net < 0 ? 'netExtra' : 'netSaved'), isolated(pct(Math.abs(compare.net))), tr('vsFa'))
   }
 
   $('#trial-run').onclick = async () => {
@@ -1124,8 +1379,9 @@
     trialError = false
     if (!trialArmed) {
       trialArmed = true
-      $('#trial-run').textContent = tr('confirmTrial')
-      $('#trial-info').textContent = tr('trialHint')
+      $('#trial-run').ariaLabel = tr('confirmTrial')
+      $('#trial-run').innerHTML = ICONS.save
+      $('#trial-status').textContent = tr('confirmTrial') + ' · ' + tr('trialHint')
       $('#trial-run').focus()
       return
     }
@@ -1133,32 +1389,121 @@
     trialPending = true
     const {model, effort} = historyData.quota
     $('#trial-run').disabled = true
+    $('#trial-run').innerHTML = ICONS.spinner
     $('#trial-status').textContent = tr('running')
     const result = await callStore({type: 'benchmark', selection: [model, effort || '']}, 1200000)
     trialPending = false
     trialError = !result.ok
+    historyData = null
     if (!backdrop.hidden && !usagePanel.hidden) await loadUsage()
   }
 
-  function usageView(open) {
-    usagePanel.hidden = !open
-    $('#settings-body').hidden = $('.dlg-foot').hidden = open
-    $('#dlg-title').textContent = tr(open ? 'usage' : 'settingsTitle')
-    $('#usage-open span').textContent = tr(open ? 'settings' : 'usage')
-    $('#usage-open svg').style.display = open ? 'none' : ''
-    usageButton.setAttribute('aria-expanded', String(open))
-    trialArmed = false
-    usageRequest++
-    if (open) loadUsage()
+  let panel, tourIndex, openedFrom, newInstall
+  const steps = [
+    ['start','welcome','brand','power'],
+    ['modeAria','tourMode','smart','auto','manual'],
+    ['settingsTitle','tourSettings','settings','save'],
+    ['providers','tourProviders','providers','test'],
+    ['models','tourModels','models','Codex','Antigravity'],
+    ['switching','tourSwitch','switching','OpenRouter','NVIDIA'],
+    ['usage','tourUsage','usage','retry'],
+    ['benchmark','tourBench','benchmark','run','help'],
+  ]
+  function tourStep(index) {
+    tourIndex = index
+    const [title, body, ...icons] = steps[index]
+    const last = index === steps.length-1
+    $('#tour-art').innerHTML = icons.map(k => ICONS[k]).join('')
+    $('#tour-copy h3').textContent = tr(title)
+    $('#tour-copy p').textContent = tr(body)
+    $('#tour-steps').innerHTML = steps.map((_,i)=>`<i class="${i===index?'current':''}"></i>`).join('')
+    $('#tour-count').textContent = (index+1).toLocaleString(uiLang) + ' / ' + steps.length.toLocaleString(uiLang)
+    $('#tour-prev').disabled = index === 0
+    $('#tour-prev').ariaLabel = tr('back')
+    $('#tour-next').ariaLabel = tr(last ? 'finish' : 'next')
+    $('#tour-next').innerHTML = ICONS[last ? 'save' : 'next']
+    $('#tour-next').toggleAttribute('data-finish', last)
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+      $('#tour-copy').animate([{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:180})
   }
+  $('#tour-prev').onclick = () => tourStep(tourIndex-1)
+  $('#tour-next').onclick = () => {
+    if (tourIndex < steps.length-1) tourStep(tourIndex+1)
+    else if (openedFrom === settingsBtn) {
+      selectPanel('settings')
+      $('#settings-open').focus()
+    }
+    else closeSettings()
+  }
+  function switchList() {
+    const list = $('#switch-list')
+    list.replaceChildren()
+    for (const option of $('#dd-menu-provider').children) {
+      const radio = document.createElement('input')
+      radio.type = 'radio'
+      radio.name = 'provider'
+      radio.checked = option.dataset.value === provider.value
+      radio.disabled = sending
+      const label = document.createElement('label')
+      const name = document.createElement('bdi')
+      name.textContent = option.dataset.value
+      const model = document.createElement('small')
+      model.dir = 'ltr'
+      model.textContent = providerMap[name.textContent]
+      name.append(model)
+      label.append(option.firstElementChild.cloneNode(true), name, radio)
+      list.append(label)
+      radio.onchange = () => {
+        if (sending) { switchList(); return }
+        provider.value = option.dataset.value
+        saveAppState()
+        render()
+        pump()
+      }
+    }
+  }
+  function selectPanel(key) {
+    hideTip()
+    panel = key
+    const data = key === 'usage' || key === 'benchmark'
+    const form = ['settings','models','providers'].includes(key)
+    $('#settings-body').hidden = !form
+    $('#general').hidden = key !== 'settings'
+    $('#providers').hidden = $('#custom').hidden = key !== 'providers'
+    $('#models').hidden = key !== 'models'
+    $('#switching').hidden = key !== 'switching'
+    usagePanel.hidden = !data
+    $('#tour').hidden = key !== 'help'
+    $('.dlg-foot').hidden = !form
+    dlgTest.hidden = key !== 'providers'
+    dlgTest.ariaLabel = tr('testBtn') + ' · ' + provider.value
+    dlgClose.ariaLabel = tr(key === 'help' ? 'skip' : 'close')
+    $('#dlg-title').textContent = tr(key === 'settings' ? 'settingsTitle' : key)
+    for (const section of sectionsUI) {
+      const link = $('#' + section + '-open')
+      if (key === section) link.setAttribute('aria-current','page')
+      else link.removeAttribute('aria-current')
+    }
+    const body = $('.dlg-body:not([hidden])')
+    body.scrollTop = 0
+    trialArmed = false
+    if (data) {
+      if (historyData || refresh.disabled) drawUsage()
+      else loadUsage()
+    }
+    if (key === 'switching') switchList()
+    if (key === 'help') tourStep(0)
+    if (key === 'models' && !cliData && !cliLoading) loadModels()
+  }
+  for (const key of sectionsUI) $('#' + key + '-open').onclick = () => selectPanel(key)
 
   async function loadUsage() {
     const request = ++usageRequest
     trialArmed = false
     historyData = null
     refresh.disabled = true
-    refresh.title = tr('refresh')
-    refresh.setAttribute('aria-label', refresh.title)
+    usagePanel.dataset.loading = 'true'
+    refresh.ariaLabel = tr('refresh')
     scrub.setAttribute('aria-label', tr('day'))
     $('#usage-note').textContent = tr('usageNote')
     usageStatus.textContent = tr('loading')
@@ -1166,6 +1511,7 @@
     const result = await callStore({type: 'usage'}, 5000)
     if (request !== usageRequest) return
     refresh.disabled = false
+    usagePanel.dataset.loading = 'false'
     if (result.ok && Array.isArray(result.days)) historyData = result
     else usageStatus.textContent = tr('unavailable')
     drawUsage()
@@ -1175,32 +1521,68 @@
     const locale = uiLang === 'fa' ? 'fa-IR' : uiLang
     const number = new Intl.NumberFormat(locale).format
     drawQuota(locale, number)
-    for (const button of $('#usage-period').children) {
-      button.textContent = number(+button.dataset.days) + ' ' + tr('days')
-      button.setAttribute('aria-pressed', String(+button.dataset.days === period))
+    for (const option of $('#usage-period').options) option.textContent = number(+option.value) + ' ' + tr('days')
+    $('#usage-period').value = period
+    $('#usage-data').hidden = true
+    usageStatus.hidden = false
+    if (!historyData) return
+    if (panel === 'benchmark') {
+      usageStatus.hidden = !$('#quota').hidden
+      usageStatus.textContent = tr(provider.value === 'Antigravity' ? 'offMeter' : 'benchOnly')
+      return
     }
-    const rows = new Map(historyData?.days.map(d => [d.day, d]))
-    const end = historyData && Date.parse(historyData.today + 'T12:00Z')
-    const days = historyData ? Array.from({length: period}, (_, i) => {
+    const rows = new Map(historyData.days.map(d => [d.day, d]))
+    const end = Date.parse(historyData.today + 'T12:00Z')
+    const days = Array.from({length: period}, (_, i) => {
       const date = new Date(end - (period - 1 - i) * 86400000)
       return {date, row: rows.get(date.toISOString().slice(0, 10))}
-    }) : []
+    })
     const last = days.findLastIndex(d => d.row)
     $('#usage-data').hidden = last < 0
     usageStatus.hidden = last >= 0
     if (last < 0) {
-      if (historyData) usageStatus.textContent = tr('empty')
+      usageStatus.textContent = tr('empty')
       return
     }
     // The bridge already chose the local date. Keep the calendar day stable across time zones.
     const dateFormat = new Intl.DateTimeFormat(locale, {month:'short', day:'numeric', timeZone:'UTC'}).format
     const sum = key => days.reduce((n, d) => n + (d.row?.[key] || 0), 0)
     const tokens = sum('tokens'), input = tokens - sum('output'), cached = sum('cached')
-    const count = n => tokens ? number(n) : '—'
-    const share = input ? (cached / input).toLocaleString(locale, {style:'percent', maximumFractionDigits:1}) : '—'
+    const calls = sum('calls')
+    const legacy = days.some(d => d.row && d.row.measured == null)
+    const completeCache = !legacy && sum('cacheReported') === calls
+    const measured = sum('measured')
+    const count = n => n || measured === calls ? number(n) : '—'
+    const share = completeCache && input ? (cached / input).toLocaleString(locale, {style:'percent', maximumFractionDigits:1}) : '—'
     const metric = (label, value) => '<div><small>' + tr(label) + '</small><bdi>' + value + '</bdi></div>'
-    $('#usage-summary').innerHTML = metric('tokens', count(tokens)) + metric('share', share) + metric('calls', number(sum('calls')))
-    $('#usage-breakdown').innerHTML = metric('fresh', count(input - cached)) + metric('cached', count(cached)) + metric('output', count(sum('output')))
+    $('#usage-summary').innerHTML = metric('tokens', count(tokens)) + metric('share', share) + metric('calls', number(calls))
+    $('#usage-breakdown').innerHTML = metric('fresh', completeCache ? count(input-cached) : '—') + metric('cached', completeCache || cached ? count(cached) : '—') + metric('output', count(sum('output')))
+    const split = $('#usage-split')
+    const row = (label, value) => `<div class="row"><small>${tr(label)}</small><bdi dir="ltr">${value}</bdi></div>`
+    split.innerHTML = row('prompts', number(sum('promptCalls'))) + row('replies', number(calls-sum('promptCalls'))) +
+      row('rejected', number(sum('rejected'))) + row('coverage', legacy ? tr('legacy') : number(measured)+' / '+number(calls))
+    const providers = new Map()
+    for (const {row} of days) for (const p of row?.providers || []) {
+      const current = providers.get(p.provider) || {calls:0,tokens:0,measured:0}
+      current.calls += p.calls
+      current.tokens += p.tokens
+      current.measured += p.measured || 0
+      providers.set(p.provider,current)
+    }
+    const list = $('#usage-providers')
+    list.replaceChildren()
+    const line = values => {
+      const entry = document.createElement('div')
+      for (const text of values) {
+        const cell = document.createElement('bdi')
+        cell.textContent = text
+        entry.append(cell)
+      }
+      list.append(entry)
+    }
+    if (providers.size) line([tr('providers'),tr('calls'),tr('tokens')])
+    for (const [name,p] of providers) line([name, number(p.calls), p.tokens || p.measured === p.calls ? number(p.tokens) : '—'])
+    $('#usage-note').textContent = (completeCache && measured === calls ? '' : tr('incomplete')+' ') + tr('usageNote')
 
     const peak = Math.max(3, ...days.map(d => d.row?.tokens || 0))
     const step = 10 ** Math.floor(Math.log10(peak / 3))
@@ -1215,13 +1597,15 @@
         <text x="-8" y="${y(level) + 4}" fill="${theme.muted}" text-anchor="end" font-size="11">${compact(level)}</text>`
     }
     svg += `<line id="day-cursor" y1="0" y2="146" stroke="${theme.muted}" stroke-dasharray="2 4"/>`
+    const reported = (row, key) => row && (key === 'cached' ?
+      row.cacheReported === row.calls || row.cached > 0 : row.tokens > 0 || row.measured === row.calls)
     for (const [key, color] of [['tokens', theme.onBg], ['cached', '#b6baff']]) {
       svg += `<g stroke="${color}" stroke-width="2" fill="${color}">`
       days.forEach(({row}, i) => {
-        if (!row?.tokens) return
+        if (!reported(row,key)) return
         const prev = days[i - 1]?.row
-        if (prev?.tokens) svg += `<line x1="${x(i-1)}" y1="${y(prev[key])}" x2="${x(i)}" y2="${y(row[key])}" ${key === 'cached' ? 'stroke-dasharray="4 3"' : ''}/>`
-        if (period === 7 || !prev?.tokens || !days[i+1]?.row?.tokens) svg += `<circle cx="${x(i)}" cy="${y(row[key])}" r="2"/>`
+        if (reported(prev,key)) svg += `<line x1="${x(i-1)}" y1="${y(prev[key])}" x2="${x(i)}" y2="${y(row[key])}" ${key === 'cached' ? 'stroke-dasharray="4 3"' : ''}/>`
+        if (period === 7 || !reported(prev,key) || !reported(days[i+1]?.row,key)) svg += `<circle cx="${x(i)}" cy="${y(row[key])}" r="2"/>`
       })
       svg += `<circle id="point-${key}" fill="${theme.barBg}" r="4"/></g>`
     }
@@ -1231,18 +1615,18 @@
     scrub.value = last
     scrub.oninput = () => {
       const i = +scrub.value, {date} = days[i]
-      const row = days[i].row?.tokens ? days[i].row : null
+      const row = days[i].row
       const cursor = $('#day-cursor')
       cursor.setAttribute('x1', x(i))
       cursor.setAttribute('x2', x(i))
       $('#usage-detail time').textContent = dateFormat(date) + (row ? '' : ' · ' + tr('gap'))
       for (const key of ['tokens', 'cached']) {
         const point = $('#point-' + key)
-        point.style.display = row ? '' : 'none'
+        point.style.display = reported(row,key) ? '' : 'none'
         point.setAttribute('cx', x(i))
         point.setAttribute('cy', y(row?.[key] || 0))
         const label = $(key === 'tokens' ? '#usage-detail span' : '#usage-detail span:last-child')
-        label.textContent = tr(key) + ' ' + (row ? number(row[key]) : '—')
+        label.textContent = tr(key) + ' ' + (reported(row,key) ? number(row[key]) : '—')
       }
       scrub.setAttribute('aria-valuetext', [...$('#usage-detail').children].map(el => el.textContent).join(', '))
     }
@@ -1255,13 +1639,16 @@
       scrub.oninput()
     }
   }
-  for (const button of $('#usage-period').children) {
-    button.onclick = () => { period = +button.dataset.days; drawUsage() }
+  $('#usage-period').onchange = e => {
+    period = +e.target.value
+    trialArmed = false
+    drawUsage()
   }
-  usageButton.onclick = () => usageView(usagePanel.hidden)
-  refresh.onclick = loadUsage
+  refresh.onclick = () => { if (!trialPending) loadUsage() }
 
-  function openSettings() {
+  function openSettings(key = 'settings', first = false) {
+    newInstall = first
+    openedFrom = key === 'help' ? $('#help') : settingsBtn
     for (const close of menus) close()
     if (!modalHost.isConnected) document.body?.append(modalHost)
     selUiLang.value = uiLang
@@ -1276,9 +1663,21 @@
     cName.value = cUrl.value = cModel.value = cKey.value = ''
     cliEdited.clear()
     syncSettingsFields()
+    dlgMsg.className = 'dlg-msg'
+    dlgMsg.textContent = cacheTotal ? tr('cacheInfo') + ' · ' + cacheTotal.toLocaleString(uiLang) : ''
+    backdrop.hidden = false
+    selectPanel(key)
+    const firstFocus = key === 'help' ? $('#tour-next') : selUiLang.querySelector(':checked') || dlgClose
+    firstFocus.focus({preventScroll:true})
+  }
+
+  let cliLoading = false
+  function loadModels() {
     const request = ++cliRequest
+    cliLoading = true
     callStore({type: 'cliOptions'}, 25000).then(data => {
       if (request !== cliRequest || backdrop.hidden) return
+      cliLoading = false
       cliData = data
       if (data.providers && !dlgSave.disabled) {
         providerInfo.builtinModels ||= {...providerMap}
@@ -1290,23 +1689,27 @@
       }
       populateCli()
     })
-    dlgMsg.className = 'dlg-msg'
-    dlgMsg.textContent = cacheTotal ? `${tr('cacheInfo')}: ${cacheTotal}` : ''
-    backdrop.hidden = false
-    const firstFocus = selUiLang.querySelector('[aria-checked=true]') || dlgClose
-    firstFocus.focus()
   }
 
   function closeSettings() {
-    if (backdrop.hidden) return
+    if (backdrop.hidden || dlgSave.disabled) return
     backdrop.hidden = true
-    usageView(false)
+    hideTip()
+    cliRequest++
+    cliLoading = false
+    cliData = null
+    usageRequest++
+    refresh.disabled = trialArmed = false
+    historyData = null
+    if (newInstall) saveAppState()
     keyOr.value = keyNv.value = cKey.value = ''
     draftCustom = []
-    settingsBtn.focus()
+    if (collapsed) collapse.focus({preventScroll:true})
+    else openedFrom.focus({preventScroll:true})
   }
 
   settingsBtn.onclick = e => { e.stopPropagation(); openSettings() }
+  $('#help').onclick = () => openSettings('help')
   dlgClose.onclick = closeSettings
   let backdropDown = false
   backdrop.addEventListener('pointerdown', e => { e.stopPropagation(); backdropDown = e.target === backdrop })
@@ -1324,7 +1727,8 @@
       }
       if (ev === 'keydown' && e.key === 'Tab') {
         const focusables = [...dialog.querySelectorAll(':is(button,input,select):not([hidden]):not(:disabled)')]
-          .filter(el => el.getClientRects().length)
+          .filter(el => el.getClientRects().length && !el.closest('[inert]') &&
+            (el.type !== 'radio' || el.checked || !el.closest('[role=radiogroup]')?.querySelector(':checked')))
         if (focusables.length) {
           const idx = focusables.indexOf(modalUi.activeElement)
           if (e.shiftKey && (idx <= 0)) { e.preventDefault(); focusables.at(-1).focus() }
@@ -1378,6 +1782,12 @@
       Codex: modCdx.value.trim(),
       Antigravity: modAgy.value.trim(),
     }
+    if (draftCustom.some(c => !c.model)) {
+      selectPanel('models')
+      dlgMsg.className = 'dlg-msg err'
+      dlgMsg.textContent = tr('errModel')
+      return
+    }
     const customPayload = draftCustom.map(({name, url, model}) => ({name, url, model}))
     const efforts = {Codex: $('#effort-cdx').value, Antigravity: $('#effort-agy').value}
     for (const [name] of cliFields) {
@@ -1388,10 +1798,20 @@
         return
       }
     }
-    dlgSave.disabled = true
+    dlgSave.disabled = $('#settings-body').inert = $('#rail').inert = true
+    dlgClose.setAttribute('aria-disabled', 'true')
+    dlgClose.focus()
+    dlgSave.innerHTML = ICONS.spinner
+    dlgMsg.className = 'dlg-msg'
+    dlgMsg.textContent = tr('saving')
     let res
     try { res = await callStore({type: 'saveConfig', builtinModels, efforts, custom: customPayload, keys: keysPayload}) }
-    finally { dlgSave.disabled = false }
+    finally {
+      dlgSave.disabled = $('#settings-body').inert = $('#rail').inert = false
+      dlgClose.removeAttribute('aria-disabled')
+      dlgSave.innerHTML = ICONS.save
+      dlgSave.focus()
+    }
     if (!res.ok || !res.providers) {
       dlgMsg.className = 'dlg-msg err'
       dlgMsg.textContent = reason(new Error(res.error || 'error'))
@@ -1409,6 +1829,8 @@
     saveAppState()
     applyI18n()
     syncSettingsFields()
+    historyData = null
+    selectPanel(panel)
     if (removedActive || prevTarget !== targetLang) { reset(true); tick() }
     else render()
     dlgMsg.className = 'dlg-msg'
@@ -1417,10 +1839,12 @@
   dlgTest.onclick = async () => {
     const activeProv = provider.value
     dlgTest.disabled = true
+    dlgTest.innerHTML = ICONS.spinner
     dlgMsg.className = 'dlg-msg'
     dlgMsg.textContent = `${tr('testing')} (${activeProv})`
     const res = await callStore({type: 'testProvider', provider: activeProv, targetLang}, 55000)
     dlgTest.disabled = false
+    dlgTest.innerHTML = ICONS.test
     if (res.ok) {
       dlgMsg.className = 'dlg-msg'
       dlgMsg.textContent = `${activeProv}: ${tr('testOk')} (${res.ms}ms): ${res.sample || ''}`
@@ -1432,11 +1856,26 @@
   review.onchange = () => { saveAppState(); render() }
   replyEn.onchange = () => { saveAppState(); render() }
   blockSensitive.onchange = () => { saveAppState(); render() }
-  collapse.onclick = () => {
-    collapsed = !collapsed
-    if (collapsed) for (const close of menus) close()
-    saveAppState()
+  function closeBar() {
+    if (collapsed) return
+    hideTip()
+    collapsed = true
+    for (const close of menus) close()
     render()
+  }
+  collapse.onclick = () => {
+    if (!collapsed) return closeBar()
+    collapsed = false
+    positionBar()
+    render()
+    $('#actions').scrollTop = 0
+  }
+  collapse.onkeydown = e => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+    e.preventDefault()
+    if (collapsed) collapse.click()
+    const first = e.key === 'ArrowUp' ? $('#help') : power
+    first.focus()
   }
 
   globalThis.chatStoreResult = ([id, found]) => {
@@ -1480,16 +1919,19 @@
     })
   }
 
-  function render() {
+  function renderBar() {
     bar.classList.toggle('collapsed', collapsed)
     bar.dataset.on = String(on)
     collapse.setAttribute('aria-expanded', String(!collapsed))
     const cLabel = collapsed ? tr('expand') : tr('collapse')
-    collapse.title = cLabel
-    collapse.setAttribute('aria-label', cLabel)
-    miniBusy.hidden = !(collapsed && on && (sending || running?.epoch === generation))
-    miniBusy.querySelector('.mini-label').textContent = tr(pendingSend?.destination ? 'switchPending' : 'translating')
-    power.textContent = on ? tr('on') : tr('off')
+    const state = tr(on ? 'on' : 'off')
+    const busy = on && (sending || running?.epoch === generation)
+    miniBusy.hidden = !busy
+    const activity = tr(pendingSend?.destination ? 'switchPending' : 'translating')
+    miniBusy.setAttribute('aria-label', activity)
+    collapse.setAttribute('aria-label', 'ChatTranslate · ' + (busy ? activity : state) + ' · ' + cLabel)
+    if (power.getAttribute('aria-label') !== state) power.innerHTML = ICONS[on ? 'power' : 'off']
+    power.setAttribute('aria-label', state)
     power.setAttribute('aria-pressed', String(on))
     provider.disabled = sending
     if (sending) for (const close of menus) close()
@@ -1499,12 +1941,17 @@
     view.disabled = !allRows.length
     const anyVisible = allRows.some(r => r.visible && (r.state === 'ready' || r.state === 'queued' || r.state === 'busy'))
     const showLabel = anyVisible ? tr('showOrigAll') : tr('showAll')
-    view.title = showLabel
     view.setAttribute('aria-label', showLabel)
     view.setAttribute('aria-pressed', String(anyVisible))
     const showIcon = anyVisible ? 'eyeOff' : 'eye'
     if (view.dataset.icon !== showIcon) { view.innerHTML = ICONS[showIcon]; view.dataset.icon = showIcon }
     restore.hidden = !draft || sending
+    if (tipTarget && !tipTarget.isConnected) hideTip()
+    else if (tipTarget === collapse && tip.textContent !== collapse.ariaLabel) showTip(collapse)
+  }
+
+  function render() {
+    renderBar()
     refreshLayers()
   }
 
@@ -1912,7 +2359,6 @@
     row.button.lang = uiLang
     row.button.dir = tr('dir')
     row.button.disabled = row.state === 'busy'
-    row.button.title = row.error ? `${row.error} — ${label}` : label
     row.button.setAttribute('aria-label', row.error ? `${row.error} — ${label}` : label)
   }
 
@@ -1952,11 +2398,11 @@
     owned.add(control)
     const shadow = control.attachShadow({mode: 'closed'})
     shadow.innerHTML = `<style>
-      button{position:relative;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;cursor:pointer;border:1px solid transparent;border-radius:${theme.ctrlRadius};background:transparent;color:${theme.muted};transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease,transform 100ms ease}
+      button{position:relative;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;cursor:pointer;border:1px solid ${theme.chipBorder};border-radius:50%;background:linear-gradient(145deg,#ffffff10,transparent 70%),${theme.chipBg};color:${theme.muted};transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease,transform 100ms ease}
       button svg{width:16px;height:16px;flex:none}
       @keyframes ct-spin{to{transform:rotate(360deg)}}
       button svg.spin{animation:ct-spin 900ms linear infinite}
-      @media (prefers-reduced-motion:reduce){button svg.spin{animation:none}}
+      @media (prefers-reduced-motion:reduce){button,button svg.spin{transition:none!important;animation:none!important;transform:none!important}}
       button[data-state=ready]{color:${theme.chipFg}}
       button[data-state=ready][aria-pressed=false]::after{content:'';position:absolute;top:4px;inset-inline-end:4px;width:5px;height:5px;border-radius:9999px;background:${theme.onBg}}
       button[aria-pressed=true]{background:${theme.menuSelBg};border-color:${theme.onBg};color:${theme.fg}}
@@ -1966,6 +2412,7 @@
       button:focus-visible{outline:2px solid ${theme.focus};outline-offset:2px}
       button:disabled{opacity:.7;cursor:progress}
     </style><button type="button" aria-pressed="false"></button>`
+    tooltips(shadow)
     const button = shadow.querySelector('button')
     const manual = !!(resume && saved.manual)
     const defaultVisible = mode.value === 'smart' ? false : showAll
@@ -2126,7 +2573,7 @@
     const queuedRows = [...rows.values()].filter(r =>
       r.state === 'queued' && r.node.isConnected &&
       !r.node.closest('[aria-busy=true],[data-streaming=true]') && !r.node.querySelector('[data-streaming=true]'))
-    const settleMs = r => (t3 && !r.final && !r.manual) ? 1100 : 650
+    const settleMs = r => (t3 && !r.final && !r.manual) ? 950 : 350
     const candidates = queuedRows.filter(r => r.manual || now - r.changed >= settleMs(r))
     if (!candidates.length) {
       if (queuedRows.length && !settleTimer) {
@@ -2252,7 +2699,7 @@
     const epoch = generation, here = threadKey()
     const selected = () => epoch === generation && here === threadKey() && el.isConnected &&
       el.contains(getSelection().anchorNode) && el.contains(getSelection().focusNode)
-    await new Promise(r => setTimeout(r, 25))
+    await new Promise(r => setTimeout(r, 0))
     if (!selected() || read(el) !== before) return false
     try {
       const dt = new DataTransfer()
@@ -2261,9 +2708,8 @@
       if (prevented) {
         if (value === before) return true
         // Real Lexical/editor intercepted paste; wait up to 150ms for async commit so we never double-paste.
-        for (let i = 0; i < 6; i++) {
-          await new Promise(r => setTimeout(r, 25))
-          if (read(el) !== before) return true
+        for (let i = 0; i < 15 && read(el) === before; i++) {
+          await new Promise(r => setTimeout(r, 10))
         }
       }
     } catch {}
@@ -2330,7 +2776,7 @@
       sending = false
       if (ok) draft = null
       else status.textContent = tr('replaceFail')
-      render()
+      renderBar()
     }
   }
 
@@ -2344,7 +2790,7 @@
     const epoch = generation, here = thread
     const job = pendingSend = {}
     sending = true
-    render()
+    renderBar()
     status.textContent = tr('translatingMsg')
     try {
       const translatedPrompt = needsEnTranslation(source)
@@ -2381,7 +2827,8 @@
       const replaced = currentText()
       const canSubmit = () => !(button?.isConnected && button.disabled || activeBox?.querySelector('button[type=submit]:disabled')) ||
         !!findSendButton(activeBox)
-      await new Promise(resolve => setTimeout(resolve, 40))
+      // Plain text needs one editor commit. Rich drafts can remount chips after 30ms.
+      await new Promise(resolve => setTimeout(resolve, widgets.length ? 40 : 16))
       // File chips can already be empty at the first read. Verify their original signatures after hydration.
       for (let i = 0; i < 30 && epoch === generation && el.isConnected && here === threadKey() &&
           currentText() === replaced && (!intact(el, widgets) || !canSubmit()); i++) {
@@ -2420,7 +2867,7 @@
       if (epoch === generation) status.textContent = `${reason(e)} — ${tr('notSent')}`
     } finally {
       replay = false
-      if (epoch === generation) { pendingSend = null; sending = false; render() }
+      if (epoch === generation) { pendingSend = null; sending = false; renderBar() }
     }
   }
 
@@ -2435,7 +2882,7 @@
     if (e.type === 'mousedown') return
     pendingSend.destination = rowKey(row)
     status.textContent = tr('switchPending')
-    render()
+    renderBar()
   }
   for (const event of ['mousedown', 'click', 'keydown']) window.addEventListener(event, deferSwitch, options)
 
@@ -2514,7 +2961,8 @@
         usedKeys.add(item.id)
         return item.id
       }
-      if (item.fast) item.fast = null
+      // A repeated fallback hash still owns its own DOM node and translation layer.
+      if (item.fast) { item.prev = item.fast; item.fast = null }
       const needsHash = !item.node.dataset.messageId && !item.node.closest('[data-step-index]')
       if (needsHash) item.preMsg = answer(item.node)
       const k = nodeKey(item.node, item.preMsg || null)
@@ -2607,6 +3055,38 @@
     pump()
   }
 
+  function positionMenus() {
+    provider.positionMenu()
+    mode.positionMenu()
+  }
+  $('#actions').addEventListener('scroll', positionMenus, {passive:true})
+  let lastBubbleKey = ''
+  function positionBar() {
+    if (!activeBox || !host.isConnected) return
+    const r = activeBox.getBoundingClientRect()
+    const right = r.right + 56 <= innerWidth, left = !right && r.left >= 56
+    const x = right ? r.right + 8 : left ? r.left - 48 : Math.max(8, Math.min(innerWidth-48, r.right-44))
+    const compact = !right && !left && r.top < 156 && r.bottom + 56 > innerHeight
+    const y = right || left ? r.bottom - 44 : r.top >= 156 ? r.top - 48 : r.bottom + 8
+    const top = compact ? Math.max(0, Math.floor(r.top)-32) : Math.min(innerHeight-48, Math.max(108, Math.round(y)))
+    const style = `left:${Math.round(x)}px;top:${top}px;--space:${top-56}px`
+    if (host.getAttribute('style') !== style) {
+      host.setAttribute('style', style)
+      bar.dataset.compact = String(compact)
+      positionMenus()
+    }
+    const statusText = status.textContent
+    const tipInBar = tipTarget?.getRootNode() === ui
+    const bubbleKey = `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.right)},${Math.round(r.bottom)},${innerWidth}x${innerHeight}|${collapsed}|${statusText}|${tipInBar ? (tipTarget.id + ':' + tip.textContent) : ''}`
+    if (bubbleKey !== lastBubbleKey) {
+      lastBubbleKey = bubbleKey
+      if (statusText) placeBubble(status, collapse, r)
+      if (tipInBar) placeBubble(tip, tipTarget, r)
+    }
+  }
+  const sizeObserver = new ResizeObserver(positionBar)
+  window.addEventListener('resize', positionBar, {signal:events.signal})
+  let firstRun = initial?.appState === null
   function tick() {
     if (events.signal.aborted) return
     lastTickAt = Date.now()
@@ -2646,6 +3126,7 @@
           if (on && mode.value !== 'manual' && isChatThread(thread)) postStore({type: 'watch', thread})
         }
         activeBox = box
+        sizeObserver.disconnect()
         host.remove()
       }
     } else if (route !== location.href) {
@@ -2653,9 +3134,13 @@
     }
     if (!box || !chatRoute) return
     if (!host.isConnected) {
-      box.querySelector('#chat-translate-desktop')?.remove()
-      box.prepend(host)
+      document.getElementById(host.id)?.remove()
+      document.body.append(host)
+      sizeObserver.observe(box)
+      sizeObserver.observe(status)
+      if (firstRun) { firstRun = false; openSettings('help', true) }
     }
+    positionBar()
     if (draft && !sending && read(draft.el) !== draft.after) { draft = null; render() }
     if (on) scan()
   }
@@ -2676,6 +3161,7 @@
     on = false
     if (settleTimer) { clearTimeout(settleTimer); settleTimer = null }
     reset(true)
+    sizeObserver.disconnect()
     events.abort()
     clearInterval(timer)
     refreshLayers(true)

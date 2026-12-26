@@ -4,15 +4,15 @@
 
 ChatTranslate puts translation inside **T3 Code** and **Antigravity** on Windows. Describe what you want to build, review the English prompt if you like, and read the agent’s reply in any language your model supports. Switch back to the original whenever you need the exact wording.
 
-[![ChatTranslate demo showing a Spanish prompt, its English draft and the translated reply](docs/chattranslate.gif)](https://github.com/mad-helpers/chat-translate/releases/download/v1.0.1/ChatTranslate.mp4)
+[![ChatTranslate v1.2.0 demo showing the liquid-glass menu, Spanish-to-English workflow, model switching and usage dashboard](docs/chattranslate.gif)](https://github.com/mad-helpers/chat-translate/releases/download/v1.2.0/ChatTranslate-Glass.mp4)
 
-[Download the 36-second film · MP4, 1080p](https://github.com/mad-helpers/chat-translate/releases/download/v1.0.1/ChatTranslate.mp4) · [Install on Windows](#installation-and-windows-auto-start) · [Choose a provider](#providers) · [Privacy](#security-and-privacy-architecture)
+[Download the 32-second film · MP4, 1080p](https://github.com/mad-helpers/chat-translate/releases/download/v1.2.0/ChatTranslate-Glass.mp4) · [Install on Windows](#installation-and-windows-auto-start) · [Choose a provider](#providers) · [Privacy](#security-and-privacy-architecture)
 
 ## Benchmarks
 
 [![The same 75 prompts and 894 reply blocks used 90,342 tokens in Persian and 69,065 in English, a 23.6% reduction before translation overhead.](docs/benchmarks/01-paired-text.png)](docs/benchmarks/01-paired-text.png)
 
-The English text used fewer tokens. How much quota you save depends on what the translator uses. The Antigravity trial was inconclusive, and the Codex and free API key comparisons use estimated costs.
+In real coding chats, English used **23.6% fewer tokens** than Persian — letting you save up to **~25% on your main coding chat's token usage** when translating with a free API key, local Ollama, or a separate lightweight model. On Antigravity (`gemini-helium-low`), clean-window calls averaged **0.0074%** of a weekly quota each (~1.2%/day across 804 calls over 5 days).
 
 [View all nine charts (PDF)](docs/benchmarks/ChatTranslate-Benchmarks.pdf) · [Methods, sample prompts and data](docs/benchmarks/README.md)
 
@@ -24,11 +24,11 @@ The English text used fewer tokens. How much quota you save depends on what the 
 </details>
 
 <details>
-<summary><strong>Antigravity</strong> · Weekly quota and CLI translation tokens</summary>
+<summary><strong>Antigravity</strong> · Weekly quota and 5-day CLI translation tokens</summary>
 
-![In one trial, the weekly quota meter varied more while idle than the apparent saving from translating.](docs/benchmarks/03-antigravity-quota.png)
+![Clean-window calls averaged 0.0074% of weekly quota each (~1.2%/day across 804 calls over 5 days), alongside the single paired synthetic trial.](docs/benchmarks/03-antigravity-quota.png)
 
-![Across 287 historical translation turns, cached input accounted for 52.5% of 11.49 million CLI tokens.](docs/benchmarks/04-antigravity-tokens.png)
+![Across 804 Antigravity calls over 5 days (32.32M total tokens), prompt caching served 66.5% overall and reached 83.6% on Day 5 (-65% uncached input per call).](docs/benchmarks/04-antigravity-tokens.png)
 
 </details>
 
@@ -49,11 +49,11 @@ The English text used fewer tokens. How much quota you save depends on what the 
 </details>
 
 <details>
-<summary><strong>Performance</strong> · Batching and screen scan time</summary>
+<summary><strong>Performance</strong> · Batching, screen scan, and local send speed</summary>
 
 ![Replaying 868 blocks in a full queue cut requests from 145 to 55. With four blocks ready at a time, request counts stayed the same.](docs/benchmarks/08-batching.png)
 
-![Median local scan time for 50 translated replies fell from 7.9 to 3.4 milliseconds, excluding network and translation time.](docs/benchmarks/09-screen-speed.png)
+![Median local scan time for 50 translated replies fell from 7.9 to 3.4 ms (-57%), and v1.2.0 local send overhead dropped to 19 ms in T3 Code and 21 ms in Antigravity.](docs/benchmarks/09-screen-speed.png)
 
 </details>
 
@@ -63,8 +63,9 @@ Imagine you’re building a settings page. You type *Añade un modo oscuro y rec
 
 | In T3 Code | In Antigravity |
 | --- | --- |
-| [![English draft ready for review in T3 Code](docs/t3-code-review.webp)](docs/t3-code-review.webp) | [![Translated Spanish reply with inline code in Antigravity](docs/antigravity-reply.webp)](docs/antigravity-reply.webp) |
-| [See the Spanish prompt](docs/t3-code-prompt.webp) | [Explore language and provider settings](docs/translator-settings.webp) |
+| [![English draft ready for review with floating glass menu in T3 Code](docs/t3-code-review.webp)](docs/t3-code-review.webp) | [![Translated Spanish reply with inline code and floating glass menu in Antigravity](docs/antigravity-reply.webp)](docs/antigravity-reply.webp) |
+| [![Categorized liquid-glass translator settings](docs/translator-settings.webp)](docs/translator-settings.webp) | [![Token usage dashboard with cache hit rate and daily chart](docs/usage-dashboard.webp)](docs/usage-dashboard.webp) |
+| [See the Spanish prompt in T3 Code](docs/t3-code-prompt.webp) | [Explore all benchmark charts (PDF)](docs/benchmarks/ChatTranslate-Benchmarks.pdf) |
 
 The film and screenshots use the ChatTranslate controls in isolated copies of the app layouts. All messages are fictional.
 
@@ -78,9 +79,10 @@ The toolbar runs inside the desktop app. A Python bridge handles translation and
 
 - **Four interface languages** — English, 中文, فارسی and Español. Choose the interface and the chat language independently.
 - **Any target language your model supports** — use a preset for Persian, Chinese or Spanish, or enter a language such as Japanese, French, Arabic or Hebrew. Recognized right-to-left languages use RTL layout and bidirectional isolation for Latin text, numbers and code.
-- **Settings popup** — manage OpenRouter, NVIDIA Build, custom OpenAI-compatible endpoints and local Codex or Antigravity CLI models from the gear button.
+- **Settings** — use the sliders icon to open the panel. **Providers** manages API keys and custom endpoints. **Model selection** sets model IDs and CLI effort. **Switch model** selects a saved provider and model for this app.
 - **Background sending** — switch apps while your prompt translates. If you select another conversation in the sidebar, ChatTranslate keeps the current editor open, submits the prompt there, then opens your last selection. Editing the draft, a translation error or draft review keeps you in the original conversation. Navigation that removes the editor cancels the send.
-- **Collapsible toolbar** — the drawer button reduces the toolbar to a compact control. **Translating…** appears while a translation is running.
+- **Floating controls** — the speech bubbles beside the composer open an upward menu. A spinner indicates a translation in progress. Hover or focus an icon for a description. Escape closes the current menu or dialog.
+- **Guided tour** — when an app has no saved settings, an eight-step tour opens on first use. Close it to skip, or replay it from either question mark. The tour itself sends no prompts.
 - **Reversible replies** — switch between original and translated text. The renderer reuses the app's links, code, images, math and controls. A local cache saves translated blocks and per-thread display choices.
 
 | Reply mode | When the provider receives new replies | What you see |
@@ -111,8 +113,9 @@ Finish active tasks and fully quit **T3 Code** and **Antigravity** (including tr
 irm https://raw.githubusercontent.com/mad-helpers/chat-translate/main/install.ps1 | iex
 ```
 
-1. Open **T3 Code + Translate** or **Antigravity + Translate** from the desktop. Allow a few seconds for the toolbar to appear above the composer.
-2. Open **Settings**, configure a provider and choose **Save settings**. Close the popup, select the provider on the toolbar, then click **Translate off** to turn it on.
+1. Open **T3 Code + Translate** or **Antigravity + Translate** from the desktop. Look for the overlapping speech bubbles beside the composer or above it in a narrow window.
+2. Open the bubbles and choose the sliders icon. Set the interface and chat languages, then open **Providers** and **Model selection** as needed. The checkmark saves edits across these sections. Sending switches take effect immediately.
+3. Choose **Switch model**, select the connection for this app, and close the popup. Use the power icon to turn translation on. The provider icon in the floating menu is a shortcut for switching.
 
 To install or update from a local clone instead of downloading from GitHub, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1` from the repository root.
 
@@ -150,15 +153,17 @@ The toolbar initially selects Codex in T3 Code and Antigravity in Antigravity. S
 
 **Local Ollama.** Install Ollama, download a model with `ollama pull qwen2.5:7b` and make sure the server is running. Use the exact name from `ollama list` in the custom entry. If you choose a different port, update the URL too.
 
-**Local CLI providers.** Sign in to `codex.exe` or `agy.exe` and make the executable available on PATH or in its supported per-user directory. In **Settings → Local CLI Models**, choose a model and effort for each provider, then save. These settings apply to new translations in both apps. The main assistant keeps its own settings. The translation cache stays shared.
+**Local CLI providers.** Sign in to `codex.exe` or `agy.exe` and make the executable available on PATH or in its supported per-user directory. In **Settings → Model selection → Local CLI Models**, choose a model and effort for each provider, then save. These settings apply to new translations in both apps. The main assistant keeps its own settings. The translation cache stays shared.
 
-The model lists come from the Codex model cache and `agy models`. The latter can contact Antigravity when Settings opens. You can also enter a model ID manually. If discovery fails, verify that your CLI supports the chosen effort. Codex starts at low effort. Antigravity starts with Gemini Helium Low. Changing model or effort starts a fresh Antigravity worker on the next request.
+The model lists come from the Codex model cache and `agy models`. The latter can contact Antigravity when Model selection opens. You can also enter a model ID manually. If discovery fails, verify that your CLI supports the chosen effort. Codex starts at low effort. Antigravity starts with Gemini Helium Low. Changing model or effort starts a fresh Antigravity worker on the next request.
 
-**Check the connection.** After saving, select the provider on the toolbar, reopen Settings and choose **Test active provider**. This sends the sample “Connection works.” to the saved provider and can consume quota even with translation off. Look for a translated sample and the elapsed time.
+**Check the connection.** After saving, select the provider on the toolbar, open **Settings → Providers** and choose **Test active provider**. This sends the sample “Connection works.” to the saved provider and can consume quota even with translation off. Look for a translated sample and the elapsed time.
 
 ## Tracking translation usage
 
 Open **Settings → Usage** in either app. Select **7**, **30** or **90 days** through today. Move the pointer across the chart or focus it and use the arrow keys to inspect a day. Refresh reads the local database. Returning to Settings preserves unsaved fields.
+
+Usage counts returned translation calls by provider, including rejected results. It separates outgoing prompts from replies and shows how many calls included complete token counts. Earlier versions recorded totals without tracking reporting coverage. Missing counts appear as a dash. Periods with incomplete cache reporting omit the cache percentage and input split.
 
 The solid line shows reported input plus output tokens. The dashed line shows cached input, which is already included in the total. The cache percentage divides cached input by all reported input for the selected period across both apps and providers. Gaps indicate missing token totals. This chart cannot measure the percentage of a subscription saved.
 
@@ -175,7 +180,7 @@ Failed background work gets one delayed retry before it waits for an explicit re
 
 ### Weekly quota calibration
 
-Select **Antigravity** on the toolbar and open **Settings → Usage**. The quota section applies only to the saved Antigravity translation model, effort and local sign-in. Its balance is the last successful weekly reading, with a timestamp. Changing sign-in metadata may restart calibration. Codex, API limits and separate Antigravity pools are never combined.
+Select **Antigravity** in **Switch model** and open **Benchmark & comparison**. The quota section applies only to the saved Antigravity translation model, effort and local sign-in. Its balance is the last successful weekly reading, with a timestamp. Changing sign-in metadata may restart calibration. Codex, API limits and separate Antigravity pools are never combined.
 
 While Antigravity translation is on, the bridge checks `agy usage --json` in the background. It waits after translations, skips resets and mixed profiles, and stops polling after two idle intervals until new activity. Sampling sends no prompts. The local database retains roughly 90 days of call times, character counts, directions, a profile fingerprint, meter changes and trial results. The calibration tables contain no chat text.
 
@@ -183,7 +188,7 @@ After at least three active and two idle intervals with a detectable signal, the
 
 **Run benchmark** requires a second click and can spend up to seven Antigravity model calls. Leave the account idle for several minutes. Equivalent Persian and English tasks run on the saved translation model. Fixed synthetic prompts and replies compare the previous separate translation requests with the current batched version and a local memory replay. Successful trials alternate short and longer examples. Benchmark traffic is excluded from ordinary translation statistics. If the meter cannot resolve the changes or another translation overlaps, the trial can consume quota without recording a comparison.
 
-The chart adds the English task cost to each translation method. Net savings equal the direct Persian cost minus the English task and optimized translation costs. Treat this as a same-model experiment. When your main assistant uses another account or quota pool, compare the two allowances separately.
+The chart adds the English task cost to each translation method. With multiple paired trials, the range shows the smallest and largest observed differences in weekly quota. A range crossing zero means the trials disagreed on which approach cost less. Net savings equal the direct Persian cost minus the English task and optimized translation costs. Treat this as a same-model experiment. When your main assistant uses another account or quota pool, compare the two allowances separately.
 
 ## Security and privacy architecture
 
@@ -241,6 +246,8 @@ Remove-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersio
 For local diagnostics, check `bridge.log` in the installation directory. Review and redact any diagnostic material before sharing it.
 
 ## Development and testing
+
+The launcher and menu use [Glisse](https://github.com/0kzh/glisse) by Kelvin Zhang (MIT). The build renders its Button and Glass markup and includes the required CSS in the isolated controls. Glass uses the compositor’s backdrop filter. No React runtime, npm, or network assets are needed on the installed machine. After changing Glisse or its static templates, run `npm ci` and `npm run build:glass` with Node 22 before testing.
 
 Run from the repository root on Windows. The browser tests need Node.js for the syntax check and Playwright Chromium for the simulated desktop pages.
 

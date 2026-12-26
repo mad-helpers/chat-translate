@@ -23,6 +23,12 @@ import translate as tr_mod
 from translate import MODELS, translate, translate_meta
 
 
+def tool(page, name):
+    if page.locator('#collapse').get_attribute('aria-expanded') == 'false':
+        page.locator('#collapse').click()
+    return page.locator('#' + name)
+
+
 class Chat(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -49,19 +55,23 @@ class Chat(unittest.TestCase):
         # Verify both Antigravity oceanic-slate and T3 Code graphite palettes (bar + Settings popup) meet WCAG 2.2 AA.
         pairs = [
             ('b6baff', '141d28', 3), ('b6baff', '1b1b1f', 3),
-            ('7fb6ae', '141d28', 4.5), ('8fd6c4', '1b1b1f', 4.5),
+            ('98d5cb', '141d28', 4.5), ('8fd6c4', '1b1b1f', 4.5),
+            # Bound the blended dialog against the brightest part of its rim on white.
+            ('9294a4', '41444c', 3), ('94a7ba', '41444c', 3),
+            ('b4b4be', '41444c', 4.5), ('a8bccb', '41444c', 4.5), ('ffaca7', '41444c', 4.5),
+            ('8fd6c4', '41444c', 4.5), ('98d5cb', '41444c', 4.5),
             # Antigravity
             ('e6ecef', '1b2736', 4.5), ('a8bccb', '141d28', 4.5), ('a8bccb', '1b2736', 4.5),
-            ('7fb6ae', '0b1115', 4.5), ('627b91', '141d28', 3.0), ('9bd4cb', '141d28', 3.0),
-            ('a8bccb', '0e151e', 4.5), ('627b91', '0e151e', 3.0),
+            ('98d5cb', '0b1115', 4.5), ('94a7ba', '141d28', 3.0), ('9bd4cb', '141d28', 3.0),
+            ('a8bccb', '0e151e', 4.5), ('94a7ba', '0e151e', 3.0),
             ('dce6ee', '16202c', 4.5), ('5a7287', '16202c', 3.0),
-            ('e6ecef', '1d3438', 4.5), ('e6ecef', '0e151e', 4.5), ('f87171', '141d28', 4.5),
+            ('e6ecef', '1d3438', 4.5), ('e6ecef', '0e151e', 4.5), ('ffaca7', '141d28', 4.5),
             # T3 Code
             ('f2f2f5', '24242a', 4.5), ('b4b4be', '1b1b1f', 4.5), ('b4b4be', '24242a', 4.5),
-            ('8fd6c4', '0d1c19', 4.5), ('6e6e7a', '1b1b1f', 3.0), ('a8e0ff', '1b1b1f', 3.0),
-            ('b4b4be', '141418', 4.5), ('6e6e7a', '141418', 3.0),
+            ('8fd6c4', '0d1c19', 4.5), ('9294a4', '1b1b1f', 3.0), ('a8e0ff', '1b1b1f', 3.0),
+            ('b4b4be', '141418', 4.5), ('9294a4', '141418', 3.0),
             ('e4e4ea', '202026', 4.5), ('727280', '202026', 3.0),
-            ('f2f2f5', '2b3a36', 4.5), ('f2f2f5', '141418', 4.5), ('f87171', '1b1b1f', 4.5),
+            ('f2f2f5', '2b3a36', 4.5), ('f2f2f5', '141418', 4.5), ('ffaca7', '1b1b1f', 4.5),
         ]
         for fg, bg, limit in pairs:
             self.assertGreaterEqual(ratio(fg, bg), limit, f"{fg} on {bg}")
@@ -151,7 +161,24 @@ class Chat(unittest.TestCase):
         self.assertIsNone(quota.estimate([(120,1,.1)]*2, [(120,0)]*2))
         self.assertIsNone(quota.estimate([(120,1,.1)]*3, [(120,.2)]*2))
         self.assertAlmostEqual(quota.estimate([(120,1,.1)]*3, [(120,.04)]*2)['perCall'], .06)
-        stamp.return_value = ('changed',1,2)
+        self.assertAlmostEqual(quota.estimate([(120,1,.1)]*3, [(60,.04),(180,0)])['perCall'], .08)
+        # An hourly OAuth token refresh changes LastWritten while keeping the same weekly pool/reset.
+        stamp.return_value = ('stamp', 1, 99)
+        key2 = quota.current()[2]
+        self.assertNotEqual(key2, key)
+        with patch('quota.read_meter', return_value=(now + 120, key2, 'Gemini', now + 3600, .896)), \
+                patch('time.time', return_value=now + 120):
+            quota.poll(path, baseline)
+        refreshed = quota.summary(path, [7])['periods'][7]
+        self.assertEqual((refreshed['windows'], refreshed['idle'], refreshed['calls'], refreshed['measured']), (3, 2, 4, 4))
+        self.assertAlmostEqual(refreshed['perCall'], .1)
+        # Switching to a different Google account (different weekly reset) or unpolled cred stays isolated.
+        stamp.return_value = ('changed', 1, 2)
+        self.assertEqual(quota.summary(path,[7])['periods'][7]['calls'], 0)
+        key3 = quota.current()[2]
+        with patch('quota.read_meter', return_value=(now + 240, key3, 'Gemini', now + 7200, .99)), \
+                patch('time.time', return_value=now + 240):
+            quota.poll(path, None)
         self.assertEqual(quota.summary(path,[7])['periods'][7]['calls'], 0)
         stamp.return_value = None
         self.assertFalse(quota.summary(path,[7])['available'])
@@ -169,11 +196,12 @@ class Chat(unittest.TestCase):
         answers = ['پاسخ','English','English','پاسخ','پاسخ','English','پاسخ ZXQ1QXZ پاسخ']
         with patch('quota.read_meter', side_effect=reads(values)), patch('quota.time.sleep'), \
                 patch.object(tr_mod._AgyWorker,'ask',side_effect=[(v,{}) for v in answers]) as ask:
-            results = quota.benchmark(path)
+            results = quota.benchmark(path, lambda kind: store.record_usage("Antigravity", {}, 0, 0, cache_hits=1))
             self.assertEqual(ask.call_count,7)
             self.assertEqual(results['cache'],0)
         stat = quota.summary(path,[7])['periods'][7]
         self.assertAlmostEqual(stat['comparison']['net'], -.05)
+        self.assertEqual((stat['comparison']['netMin'], stat['comparison']['netMax']), (-.05, -.05))
         self.assertEqual(stat['comparison']['count'],1)
         self.assertEqual(stat['calls'],0)
         with patch('quota.read_meter', side_effect=reads(values)), patch('quota.time.sleep'), \
@@ -192,6 +220,15 @@ class Chat(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'profile'):
                 quota.benchmark(path, expected=['gemini-other','high'])
             meter.assert_not_called()
+        # A second paired trial saves 0.05 points. Incomplete pairs must not change the result.
+        with store._db:
+            store._db.executemany("INSERT INTO quota_samples VALUES(?,?,?,20,1,?,?)", [
+                (now, key, kind, delta, trial)
+                for trial, values in ((1, [0, .2, .05, .2, .1, 0]), (2, [0, .8, .01, .1, .01]))
+                for kind, delta in zip(("control", "fa", "en", "previous", "updated", "cache"), values)
+            ])
+        pair = quota.summary(path,[7])['periods'][7]['comparison']
+        self.assertEqual((pair['count'], pair['net'], pair['netMin'], pair['netMax']), (2, 0, -.05, .05))
 
     def test_mask(self):
         with patch("translate.api") as api:
@@ -395,6 +432,24 @@ class Chat(unittest.TestCase):
                 tr_mod.api("Local", "sample")
             self.assertFalse(send.call_args.kwargs["allow_redirects"])
             self.assertFalse(send.call_args.kwargs["proxies"])
+            for meta in (None, {}, "invalid", {"prompt_tokens": -8, "completion_tokens": True,
+                                                "prompt_tokens_details": ["invalid"]}):
+                response.iter_content.return_value = [json.dumps({"usage": meta, "choices": [
+                    {"message": {"content": "ok"}}]}).encode()]
+                text, usage = tr_mod.api("Local", "sample")
+                self.assertEqual(text, "ok")
+                self.assertEqual([usage[k] for k in ("input_tokens", "cached_tokens", "output_tokens")], [None]*3)
+            path = tr_mod.PRIVATE / "truncated.db"
+            store = bridge.Store(path)
+            self.addCleanup(store.close)
+            response.iter_content.side_effect = [[json.dumps({
+                "choices": [{"finish_reason": reason, "message": {"content": "Check the file"}}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5}
+            }).encode()] for reason in ("length", "stop")]
+            with patch.object(bridge, "_store", store):
+                self.assertEqual(bridge.translate_cached("Local", "en", "فایل را بررسی کن"), "Check the file")
+            day, = bridge.usage_history(path)["days"]
+            self.assertEqual((day['calls'], day['rejected'], day['tokens'], day['cacheReported']), (2, 1, 30, 0))
             response.status_code = 302
             with self.assertRaisesRegex(ValueError, "url"):
                 tr_mod.api("Local", "sample")
@@ -492,6 +547,8 @@ class Chat(unittest.TestCase):
                     page.evaluate(r"chatResult(request[0], values.join('\n⟦P⟧\n'), '')")
                     for label in ('Show original', 'Show originals'):
                         self.assertIn('پاسخ اصلی', page.locator('main').inner_text())
+                        if label == 'Show originals':
+                            page.locator('#collapse').click()
                         page.get_by_role('button', name=label, exact=True).click()
                         self.assertEqual(page.locator('main p').all_inner_texts(), ['Original reply', 'See guide and run().'])
                         self.assertEqual(page.locator('[data-chat-fa],[data-chat-source],[data-chat-display]').count(), 0)
@@ -509,12 +566,33 @@ class Chat(unittest.TestCase):
             worker._turns, worker._last_used = 8, 170
             worker._last_input = (2500, 39000)
             worker._ensure_locked("test", "fa")
-            for turns, age, usage in [(12, 30, (2500, 39000)), (8, 310, (2500, 39000)),
-                                      (8, 15, (42500, 0)), (8, 10, (3000, 51000))]:
+            for turns, age, usage in [(18, 30, (2500, 39000)), (8, 310, (2500, 39000)),
+                                      (8, 15, (42500, 0)), (8, 10, (3000, 62000))]:
                 worker._turns, worker._last_used, worker._last_input = turns, 200-age, usage
                 with self.assertRaisesRegex(RuntimeError, "rotate"):
                     worker._ensure_locked("test", "fa")
             worker._proc = None
+
+    def test_warm_worker_recovers_from_dead_pipe_once(self):
+        from io import BytesIO
+        worker = tr_mod._AgyWorker()
+        dead = SimpleNamespace(stdin=BytesIO(), stdout=BytesIO(b""), kill=lambda: None, wait=lambda timeout=3: None)
+        fresh = SimpleNamespace(
+            stdin=BytesIO(),
+            stdout=BytesIO((json.dumps({"event": "result", "result": {"response": "سلام", "usage": {"input_tokens": 10, "cache_read_tokens": 0, "output_tokens": 4}}}) + "\n").encode()),
+            kill=lambda: None,
+            wait=lambda timeout=3: None,
+        )
+        worker._proc, worker._turns = dead, 3
+        def fake_ensure(*args, **kwargs):
+            if worker._proc is None:
+                worker._proc = fresh
+        with patch.object(worker, "_ensure_locked", side_effect=fake_ensure), \
+                patch.object(tr_mod, "_active_agy_cred_stamp", return_value=None):
+            text, usage = worker.ask("hello")
+        worker._proc = None
+        self.assertEqual(text, "سلام")
+        self.assertEqual(usage["input_tokens"], 10)
 
     def test_batch_salvage_keeps_valid_blocks(self):
         store = bridge.Store(tr_mod.PRIVATE / "salvage.db")
@@ -575,6 +653,18 @@ class Chat(unittest.TestCase):
                              [("prompt", 1, 0), ("reply", 2, 1)])
             store.record_usage("Codex", usage, 12, 4)
             self.assertEqual(bridge.usage_report(tr_mod.PRIVATE / 'usage.db')["lifetime"][1]["total_input"], 80)
+            with patch.object(tr_mod, '_active_agy_cred_stamp', return_value=('stamp', 1, 2)):
+                cli.side_effect = [ValueError("timeout"), ("Check this.", usage)]
+                self.assertEqual(bridge.translate_cached("Antigravity", "en", "این را بررسی کن"), "Check this.")
+                rows = store._db.execute("SELECT profile FROM quota_calls ORDER BY id DESC LIMIT 2").fetchall()
+                self.assertEqual(rows, [(quota.current()[2],), ("",)])
+                # Pre-call local sensitive/size rejections must not poison quota intervals with empty profile rows.
+                before_cnt = store._db.execute("SELECT COUNT(*) FROM quota_calls").fetchone()[0]
+                with self.assertRaisesRegex(ValueError, "sensitive"):
+                    bridge.translate_cached("Antigravity", "en", "بررسی کن token=secret123")
+                self.assertEqual(store._db.execute("SELECT COUNT(*) FROM quota_calls").fetchone()[0], before_cnt)
+                store.record_usage("Antigravity", dict(usage, profile_changed=True), 5, 6, lane="reply")
+                self.assertEqual(store._db.execute("SELECT profile FROM quota_calls ORDER BY id DESC LIMIT 1").fetchone(), ("",))
             with self.assertRaisesRegex(ValueError, "sensitive"):
                 translate("Antigravity", "en", "This is my token=example\n⟦P⟧\nبررسی کن")
 
@@ -591,9 +681,49 @@ class Chat(unittest.TestCase):
         store._db.commit()
         history = bridge.usage_history(path)
         self.assertEqual(len(history['days']), 90)
-        self.assertEqual(history['days'][0], dict(day=today.isoformat(), calls=4, tokens=380, cached=80, output=20))
+        first = history['days'][0]
+        self.assertEqual(first["day"], today.isoformat())
+        self.assertEqual((first["calls"], first["tokens"], first["cached"], first["output"]), (4, 380, 80, 20))
+        self.assertIsNone(first["measured"])
+        self.assertIsNone(first["cacheReported"])
         self.assertEqual(history['days'][-1]['day'], (today - timedelta(days=89)).isoformat())
         self.assertEqual(len(bridge.usage_report(path)['daily']), 360)
+        store.record_usage("Codex", dict(input_tokens=8, output_tokens=2), 5, 6, lane="reply")
+        self.assertIsNone(bridge.usage_history(path)['days'][0]['measured'])
+
+    @patch.object(tr_mod, '_active_agy_cred_stamp', return_value=None)
+    def test_usage_coverage(self, stamp):
+        path = tr_mod.PRIVATE / 'coverage.db'
+        store = bridge.Store(path)
+        self.addCleanup(store.close)
+        usage = dict(input_tokens=80, cached_tokens=20, output_tokens=5)
+        store.record_usage("Antigravity", usage, 7, 5, lane="reply", rejected=True)
+        store.record_usage("Codex", usage, 7, 5, lane="prompt")
+        store.record_usage("Codex", dict(usage, cached_tokens=0), 7, 5, lane="reply")
+        store.record_usage("Local", {}, 7, 5, lane="prompt")
+        store.record_usage("Local", dict(usage, cached_tokens=81), 7, 5, lane="reply")
+        store.record_usage("Local", {}, 0, 0, cache_hits=2)
+        day, = bridge.usage_history(path)["days"]
+        self.assertEqual((day['calls'], day['promptCalls'], day['rejected']), (5, 2, 1))
+        self.assertEqual((day['tokens'], day['cached'], day['output']), (360, 40, 20))
+        self.assertEqual((day['measured'], day['cacheReported']), (4, 3))
+        self.assertEqual([(p["provider"], p["calls"], p["tokens"], p["measured"], p["cacheReported"])
+                          for p in day["providers"]],
+                         [("Antigravity", 1, 105, 1, 1), ("Codex", 2, 170, 2, 2), ("Local", 2, 85, 1, 0)])
+
+    def test_cumulative_usage_gap(self):
+        from io import BytesIO
+        worker = tr_mod._AgyWorker()
+        counts = [dict(input_tokens=i, cache_read_tokens=0, output_tokens=i//2) if i is not None else None
+                  for i in [20, None, 60, 80, 4, 12]]
+        stream = b"".join(json.dumps(dict(event="result", result=dict(response="ok", usage=c))).encode()+b"\n"
+                          for c in counts)
+        worker._proc = SimpleNamespace(stdin=BytesIO(), stdout=BytesIO(stream))
+        with patch.object(worker, "_ensure_locked"), patch.object(tr_mod, "_active_agy_cred_stamp", return_value=("new",1,2)):
+            readings = [worker.ask("sample")[1] for _ in counts]
+        worker._proc = None
+        self.assertEqual([r["input_tokens"] for r in readings], [20, None, None, 20, None, 8])
+        self.assertTrue(readings[0]["profile_changed"])
 
     def test_contiguous_protected_fragments(self):
         source = "Read ⟦S⟧app.py⟦E⟧ and ⟦B⟧\n⟦P⟧\nCheck ⟦S⟧⟦B⟧⟦E⟧"
@@ -677,9 +807,10 @@ class Chat(unittest.TestCase):
               }
             }""")
             page.evaluate('models=>(' + script + ')("t3code", models, {appState:{on:true,provider:"Codex"}})', MODELS)
-            page.locator('#show').click()
+            tool(page, 'show').click()
             self.assertEqual(page.evaluate("calls.map(c=>c[3])"), ['\n⟦P⟧\n'.join('Alpha Beta Gamma Delta Epsilon Zeta Eta'.split())])
             page.evaluate("chatResult(calls[0][0], 'اول⟦P⟧دوم⟦P⟧سوم⟦P⟧چهارم⟦P⟧پنجم⟦P⟧ششم⟦P⟧هفتم', '')")
+            page.evaluate("Object.defineProperty(document,'hidden',{value:true});chatTranslationTick();chatTranslationTick()")
             self.assertEqual(page.locator('[data-chat-fa]').all_inner_texts(), 'اول دوم دوم سوم چهارم پنجم ششم هفتم'.split())
             self.assertEqual(page.evaluate('calls.length'), 1)
             browser.close()
@@ -723,9 +854,9 @@ class Chat(unittest.TestCase):
                     # Default UI language is English (LTR).
                     self.assertEqual(page.locator('section.bar').get_attribute('lang'), 'en')
                     self.assertEqual(page.locator('section.bar').get_attribute('dir'), 'ltr')
-                    self.assertEqual(page.locator('#power').inner_text(), 'Translate off')
-                    page.locator('#power').click()
-                    self.assertEqual(page.locator('#power').inner_text(), 'Translate on')
+                    self.assertEqual(page.locator('#power').get_attribute('aria-label'), 'Translate off')
+                    tool(page, 'power').click()
+                    self.assertEqual(page.locator('#power').get_attribute('aria-label'), 'Translate on')
                     page.evaluate('advance()')
                     self.assertEqual(page.evaluate('calls.length'), 0)
                     self.assertFalse(page.locator('#show').is_disabled())
@@ -736,7 +867,7 @@ class Chat(unittest.TestCase):
                     page.evaluate("add(2,'Checking');advance();add(3,'Checking');add(4,'Next');add(50,'الان روی Antigravity و T3 Code کار می‌کنه.');add(5,'Done',true);advance()")
                     self.assertEqual(page.evaluate('calls.map(v=>v[3])'), ['Checking'])
                     self.assertTrue(page.locator('#mini-busy').is_visible())
-                    self.assertEqual(page.locator('#mini-busy').inner_text(), 'Translating…')
+                    self.assertEqual(page.locator('#mini-busy').get_attribute('aria-label'), 'Translating…')
                     page.evaluate("complete('دارم بررسی می‌کنم')")
                     self.assertEqual(page.evaluate('calls.map(v=>v[3])'), ['Checking', 'Done\n⟦P⟧\nNext'])
                     self.assertTrue(page.locator('#mini-busy').is_visible())
@@ -745,7 +876,7 @@ class Chat(unittest.TestCase):
                     page.locator('#collapse').click()
 
                     self.assertEqual(page.locator('[data-chat-fa]').count(), 0)
-                    page.locator('#show').click()
+                    tool(page, 'show').click()
                     self.assertEqual(page.locator('[data-chat-fa]').count(), 4)
                     self.assertEqual(page.evaluate('calls.at(-1)[3]'), 'Old history')
                     page.evaluate("complete('تاریخچه قدیمی')")
@@ -794,8 +925,8 @@ class Chat(unittest.TestCase):
                     self.assertEqual(page.evaluate('calls.length'), calls_after_stream)
 
                     # Custom provider dropdown stays open on click and preserves translations.
-                    page.locator('#provider').click()
-                    menu = page.locator('[data-dd="provider"] .dd-menu')
+                    tool(page, 'provider').click()
+                    menu = page.locator('#dd-menu-provider')
                     self.assertTrue(menu.is_visible())
                     menu.get_by_role('option', name='OpenRouter').click()
                     self.assertFalse(menu.is_visible())
@@ -957,12 +1088,12 @@ class Chat(unittest.TestCase):
                     self.assertIn('تموم شد', page.locator('main').inner_text())
                     self.assertEqual(page.evaluate('calls.length'), calls_before_switch)
 
-                    page.locator('#mode').click()
-                    page.locator('[data-dd="mode"] .dd-opt[data-value="manual"]').click()
+                    tool(page, 'mode').click()
+                    page.locator('#dd-menu-mode .dd-opt[data-value="manual"]').click()
                     page.evaluate("add(6,'Manual');advance()")
                     self.assertEqual(page.evaluate('calls.length'), calls_before_switch)
-                    page.locator('#last').click()
-                    page.locator('#last').click()
+                    tool(page, 'last').click()
+                    tool(page, 'last').click()
                     self.assertEqual(page.evaluate('calls.length'), calls_before_switch + 1)
                     page.evaluate("complete('','timeout')")
                     retry_btn = page.get_by_role('button', name=re.compile(r'Retry$'))
@@ -973,8 +1104,8 @@ class Chat(unittest.TestCase):
                     self.assertEqual(page.locator('#show svg').count(), 1)
                     self.assertEqual(page.locator('#last svg').count(), 1)
 
-                    page.locator('#mode').click()
-                    page.locator('[data-dd="mode"] .dd-opt[data-value="auto"]').click()
+                    tool(page, 'mode').click()
+                    page.locator('#dd-menu-mode .dd-opt[data-value="auto"]').click()
                     page.evaluate("add(7,'Draft');advance();document.querySelector('main>div:last-child p').textContent='Updated';tick();complete('ناقص');advance()")
                     self.assertEqual(page.evaluate("calls.at(-1)[3]"), 'Updated')
                     self.assertNotIn('ناقص', page.locator('main').inner_text())
@@ -982,18 +1113,144 @@ class Chat(unittest.TestCase):
                     self.assertEqual(page.locator('[data-chat-fa]').last.inner_text(), 'جدید')
 
                     page.evaluate("add(8,'Pending');advance()")
-                    page.locator('#show').click()
+                    tool(page, 'show').click()
                     self.assertEqual(page.locator('[data-chat-fa]').count(), 0)
                     page.evaluate("complete('در انتظار')")
                     self.assertEqual(page.locator('[data-chat-fa]').count(), 0, 'late translation changed the global choice')
                     count = page.evaluate('calls.length')
                     for _ in range(2):
-                        page.locator('#show').click()
+                        tool(page, 'show').click()
                         self.assertEqual(page.locator('[data-chat-fa]').count(), 4)
-                        page.locator('#show').click()
+                        tool(page, 'show').click()
                         self.assertEqual(page.locator('[data-chat-fa]').count(), 0)
                     self.assertEqual(page.evaluate('calls.length'), count)
                     page.close()
+            browser.close()
+
+    def test_detached_launcher_and_tour(self):
+        script = Path("chat.js").read_text(encoding="utf8").replace("mode: 'closed'", "mode: 'open'")
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            for app, width in [('t3code', 1060), ('Antigravity', 360)]:
+                with self.subTest(app=app):
+                    page = browser.new_page(viewport={"width": width, "height": 640}, reduced_motion='reduce')
+                    page.set_default_timeout(4000)
+                    page.set_content("""<style>form{position:fixed;bottom:12px;left:8px;width:min(750px,95vw);height:96px}</style>
+                      <form data-chat-composer-form data-testid="agent-input-box">
+                      <div contenteditable="true" data-testid="composer-editor" data-lexical-editor="true" aria-label="Message input"></div></form>""")
+                    page.evaluate("() => {window.eventsSent=[];window.chatStore=m=>eventsSent.push(JSON.parse(m))}")
+                    inject = '([app,models,appState])=>(' + script + ')(app,models,{appState})'
+                    page.evaluate(inject, [app, MODELS, None])
+                    self.assertTrue(page.locator('#tour').is_visible())
+                    self.assertFalse(page.evaluate("eventsSent.some(x=>['cliOptions','testProvider','benchmark'].includes(x.type))"))
+                    page.locator('#tour-next').click()
+                    self.assertIn('Smart',page.locator('#tour-copy').inner_text())
+                    page.locator('#tour-prev').click()
+                    self.assertIn('1 / 8', page.locator('#tour-count').inner_text())
+                    for _ in range(8):
+                        page.locator('#tour-next').click()
+                    self.assertTrue(page.locator('#backdrop').is_hidden())
+                    state = page.evaluate("eventsSent.findLast(m=>m.appState).appState")
+                    self.assertFalse(state['on'])
+                    page.evaluate("removeChatTranslate()")
+                    page.evaluate(inject, [app, MODELS, state])
+                    self.assertTrue(page.locator('#backdrop').is_hidden())
+                    self.assertFalse(page.locator('form #chat-translate-desktop').count())
+                    a = page.locator('#collapse').bounding_box()
+                    box = page.locator('form').bounding_box()
+                    self.assertTrue(a['x'] >= box['x']+box['width'] or a['y']+a['height'] <= box['y'])
+                    status = page.locator('#status')
+                    tip = page.locator('#tip')
+                    page.locator('#collapse').hover()
+                    hint = tip.bounding_box()
+                    if width == 1060:
+                        self.assertGreater(hint['x'], a['x'] + a['width'])
+                    else:
+                        self.assertLessEqual(hint['y'] + hint['height'], box['y'])
+                    status.evaluate("e => e.textContent = 'Translating prompt…'")
+                    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+                    bubble = status.bounding_box()
+                    if width == 1060:
+                        self.assertGreater(bubble['x'], a['x'] + a['width'])
+                    else:
+                        self.assertLess(bubble['x'] + bubble['width'], a['x'])
+                    self.assertGreaterEqual(bubble['x'], 8)
+                    self.assertLessEqual(bubble['x'] + bubble['width'], width - 8)
+                    status.evaluate("e => e.textContent = ''")
+                    page.locator('#collapse').click()
+                    actions = page.locator('#actions').bounding_box()
+                    self.assertLess(actions['y']+actions['height'], a['y'])
+                    page.locator('#power').hover()
+                    self.assertIn('Translate off', page.locator('#tip').inner_text())
+                    if width == 1060:
+                        self.assertGreater(tip.bounding_box()['x'], a['x'] + a['width'])
+                    page.locator('#provider').click()
+                    for btn in page.locator('section.bar button:visible').all():
+                        self.assertTrue(btn.get_attribute('aria-label'))
+                        self.assertEqual(btn.inner_text(), '')
+                        self.assertEqual(btn.locator('svg').count(), 1)
+                    page.keyboard.press('Escape')
+                    self.assertTrue(page.locator('#dd-menu-provider').is_hidden())
+                    page.locator('#help').click()
+                    self.assertTrue(page.locator('#tour').is_visible())
+                    page.locator('#switching-open').click()
+                    page.locator('#switch-list input:checked').focus()
+                    page.keyboard.press('Tab')
+                    self.assertEqual(page.evaluate('document.activeElement.id'), 'chat-translate-modal')
+                    page.locator('#switch-list label').filter(has_text='NVIDIA').click()
+                    self.assertEqual(page.locator('#provider').get_attribute('data-value'),'NVIDIA')
+                    self.assertTrue(page.locator('#dialog').evaluate('e=>e.scrollWidth===e.clientWidth'))
+                    page.keyboard.press('Escape')
+                    page.locator('#settings').click()
+                    page.locator('#help-open').click()
+                    for _ in range(8):
+                        page.locator('#tour-next').click()
+                    self.assertTrue(page.locator('#settings-open').evaluate('e=>e.matches(":focus")'))
+                    page.locator('#providers-open').click()
+                    page.locator('#key-or').fill('pending-sample')
+                    page.locator('#dlg-save').click()
+                    page.keyboard.press('Escape')
+                    self.assertTrue(page.locator('#settings-body').evaluate('e=>e.inert'))
+                    page.evaluate("chatStoreResult([eventsSent.findLast(m=>m.type==='saveConfig').id,{ok:false}])")
+                    self.assertEqual(page.locator('#key-or').input_value(), 'pending-sample')
+                    page.keyboard.press('Escape')
+                    page.mouse.click(10,10)
+                    self.assertTrue(page.locator('#power').is_hidden())
+                    if width == 360:
+                        page.locator('form').evaluate("e => e.style.height = 'calc(100vh - 60px)'")
+                        page.wait_for_function('''() => document.querySelector('#chat-translate-desktop').shadowRoot
+                            .querySelector('#collapse').getBoundingClientRect().bottom <= document.querySelector('form').getBoundingClientRect().top''')
+                        page.locator('#collapse').hover()
+                        self.assertLessEqual(tip.bounding_box()['y'] + tip.bounding_box()['height'], page.locator('form').bounding_box()['y'])
+                    page.close()
+            browser.close()
+
+    def test_toolbar_messages_avoid_composer(self):
+        script = Path("chat.js").read_text(encoding="utf8").replace("mode: 'closed'", "mode: 'open'")
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            page = browser.new_page(viewport={"width": 1060, "height": 640}, reduced_motion='reduce')
+            page.set_content("""<form data-chat-composer-form style="position:fixed;bottom:12px;right:8px;width:650px;height:120px">
+                <div data-testid="composer-editor" contenteditable="true"></div></form>""")
+            page.evaluate('models=>(' + script + ')("t3code",models,{appState:{on:true,provider:"Codex",uiLang:"fa"}})', MODELS)
+            launcher, tip, status = (page.locator('#'+k) for k in ('collapse', 'tip', 'status'))
+            page.keyboard.press('Tab')
+            page.keyboard.press('Tab')
+            tip.wait_for(timeout=2500)
+            self.assertEqual(tip.get_attribute('dir'), 'rtl')
+            self.assertLess(tip.bounding_box()['x'] + tip.bounding_box()['width'], launcher.bounding_box()['x'])
+            status.evaluate("e => e.textContent = 'Long error message '.repeat(5)")
+            page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+            self.assertLess(status.bounding_box()['x'] + status.bounding_box()['width'], launcher.bounding_box()['x'])
+            # The launcher still fits beside the composer, but the labels no longer fit beside it.
+            page.set_viewport_size({"width": 760, "height": 640})
+            page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+            top = page.locator('form').bounding_box()['y']
+            for label in (status, tip):
+                b = label.bounding_box()
+                self.assertGreaterEqual(b['x'], 8)
+                self.assertLessEqual(b['x'] + b['width'], 752)
+                self.assertLessEqual(b['y'] + b['height'], top)
             browser.close()
 
     def test_usage_panel(self):
@@ -1013,35 +1270,43 @@ class Chat(unittest.TestCase):
               }
             }""")
             page.evaluate('models=>(' + script + ')("t3code", models, {appState:{provider:"Antigravity",on:true}})', MODELS)
-            page.locator('#settings').click()
+            tool(page, 'settings').click()
+            page.locator('#models-open').click()
             page.locator('#mod-agy').fill('unsaved-model')
             page.locator('#usage-open').click()
             self.assertTrue(page.locator('#usage-refresh').is_disabled())
             sample = dict(ok=True, today='2026-12-23', days=[
-                dict(day=d, tokens=100, cached=40, output=20, calls=1)
+                dict(day=d, tokens=100, cached=40, output=20, calls=1, measured=1, cacheReported=1,
+                     providers=[dict(provider='Antigravity', tokens=100, calls=1, measured=1)])
                 for d in ['2026-12-23', '2026-12-21', '2026-12-01', '2026-10-01']])
             sample['quota'] = dict(available=True, model='gemini-helium-low', periods={
                 '7':dict(calls=2,windows=1,idle=1,measured=1),
                 '30':dict(calls=6,windows=3,idle=2,measured=4,perCall=.01,low=.007,high=.013,total=.06,hours11=.51,
                           comparison=dict(fa=.02,en=.015,previous=.03,updated=.02,cache=0,count=1,net=-.015))})
             page.evaluate('data=>chatStoreResult([requests.at(-1), data])', sample)
+            self.assertIn('Antigravity', page.locator('#usage-providers').inner_text())
+            self.assertTrue(page.locator('#quota').is_hidden())
+            page.locator('#benchmark-open').click()
+            self.assertTrue(page.locator('#usage-data').is_hidden())
             self.assertIn('Waiting', page.locator('#quota-hint').inner_text())
             self.assertTrue(page.locator('#quota-compare').is_hidden())
-            page.locator('[data-days="30"]').click()
+            page.locator('#usage-period').select_option('30')
             self.assertIn('0.06%', page.locator('#quota-metrics').inner_text())
             self.assertIn('0.035%', page.locator('#quota-compare .optimized').inner_text())
             self.assertIn('extra cost', page.locator('#quota-net').inner_text())
             self.assertEqual(page.locator('#quota-compare i').count(),5)
             self.assertTrue(page.locator('#usage').evaluate('e=>e.scrollWidth===e.clientWidth'))
-            page.locator('[data-days="7"]').click()
+            page.locator('#usage-open').click()
+            page.locator('#usage-period').select_option('7')
             self.assertEqual(page.locator('#usage-summary bdi').all_inner_texts(), ['200', '50%', '2'])
             self.assertEqual(page.locator('#usage-plot g line').count(), 0)
             page.locator('#usage-day').press('ArrowLeft')
             self.assertIn('No data', page.locator('#usage-day').get_attribute('aria-valuetext'))
             for days, total in [(30, '300'), (90, '400'), (7, '200')]:
-                page.locator(f'[data-days="{days}"]').click()
+                page.locator('#usage-period').select_option(str(days))
                 self.assertEqual(page.locator('#usage-summary bdi').first.inner_text(), total)
             self.assertEqual(page.evaluate("requests.length"), 1)
+            page.locator('#benchmark-open').click()
             page.locator('#trial-run').click()
             self.assertEqual(page.evaluate('trials.length'),0)
             page.locator('#trial-run').click()
@@ -1050,11 +1315,28 @@ class Chat(unittest.TestCase):
             page.evaluate('chatStoreResult([trials[0].id,{ok:false}])')
             page.evaluate('data=>chatStoreResult([requests.at(-1),data])',sample)
             self.assertIn('No result',page.locator('#trial-status').inner_text())
+            sample['quota']['periods']['30']['comparison'].update(count=2,netMin=-.04,netMax=.01)
+            page.locator('#usage-refresh').click()
+            page.evaluate('data=>chatStoreResult([requests.at(-1),data])',sample)
+            page.locator('#usage-period').select_option('30')
+            self.assertIn('No consistent',page.locator('#quota-net').inner_text())
+            self.assertIn('0.01%',page.locator('#trial-range').inner_text())
+            page.locator('#usage-period').select_option('7')
+            page.locator('#usage-open').click()
+            page.locator('#usage-refresh').click()
+            partial = {**sample, 'days': [dict(sample['days'][0], cacheReported=None, measured=None)]}
+            page.evaluate('data=>chatStoreResult([requests.at(-1), data])', partial)
+            self.assertEqual(page.locator('#usage-summary bdi').all_inner_texts(), ['100', '—', '1'])
+            self.assertIn('Coverage unknown',page.locator('#usage-split').inner_text())
+            page.locator('#usage-refresh').click()
+            partial['days'][0].update(output=0, cached=0, measured=0, cacheReported=0)
+            page.evaluate('data=>chatStoreResult([requests.at(-1), data])', partial)
+            self.assertEqual(page.locator('#usage-breakdown bdi').all_inner_texts(), ['—']*3)
             for data, msg in [({**sample, 'days': []}, 'No translation'), ({'ok': False}, 'unavailable')]:
                 page.locator('#usage-refresh').click()
                 page.evaluate('data=>chatStoreResult([requests.at(-1), data])', data)
                 self.assertIn(msg, page.locator('#usage-status').inner_text())
-            page.locator('#usage-open').click()
+            page.locator('#models-open').click()
             self.assertEqual(page.locator('#mod-agy').input_value(), 'unsaved-model')
             browser.close()
 
@@ -1107,12 +1389,13 @@ class Chat(unittest.TestCase):
                     }""")
                     script = re.sub(r"mode\s*:\s*'closed'", "mode:'open'", Path('chat.js').read_text(encoding="utf8"))
                     page.evaluate('([app,models])=>(' + script + ')(app,models)', [app, MODELS])
-                    page.locator('#power').click()
+                    tool(page, 'power').click()
                     # Open Settings popup modal.
-                    page.locator('#settings').click()
+                    tool(page, 'settings').click()
                     self.assertTrue(page.locator('#dialog').is_visible())
                     self.assertEqual(page.locator('#mod-or').get_attribute('aria-label'), 'OpenRouter Model')
                     self.assertIn('NVIDIA', page.locator('#key-nv').get_attribute('aria-label'))
+                    page.locator('#models-open').click()
                     save = page.locator('#dlg-save')
                     self.assertEqual(page.locator('#effort-agy').input_value(), 'low')
                     page.locator('#pick-agy').select_option('claude-fixed')
@@ -1131,6 +1414,7 @@ class Chat(unittest.TestCase):
                     save.hover()
                     page.wait_for_timeout(160)
                     self.assertEqual(save.evaluate("el => getComputedStyle(el).backgroundColor"), bg)
+                    page.locator('#settings-open').click()
                     # Switch UI language to Chinese, Spanish, Persian, and verify dir & labels update.
                     for lang, expected_dir, expected_title in [
                         ('zh', 'ltr', '翻译设置'),
@@ -1138,15 +1422,17 @@ class Chat(unittest.TestCase):
                         ('fa', 'rtl', 'تنظیمات مترجم'),
                         ('en', 'ltr', 'Translator Settings'),
                     ]:
-                        page.locator(f'#seg-ui-lang button[data-val="{lang}"]').click()
+                        page.locator(f'#seg-ui-lang input[value="{lang}"]').click()
                         page.locator('#dlg-save').click()
                         self.assertEqual(page.locator('section.bar').get_attribute('dir'), expected_dir)
                         self.assertEqual(page.locator('#dlg-title').inner_text(), expected_title)
 
                     # Configure OpenRouter key + Custom OpenAI-compatible provider (DeepSeek) + Chinese chat target.
-                    page.locator('#seg-chat-lang button[data-val="zh"]').click()
-                    page.locator('#key-or').fill('example-router')
+                    page.locator('#seg-chat-lang input[value="zh"]').click()
+                    page.locator('#models-open').click()
                     page.locator('#mod-or').fill('example/model-name')
+                    page.locator('#providers-open').click()
+                    page.locator('#key-or').fill('example-router')
                     # Reject invalid remote http:// URL.
                     page.locator('#c-name').fill('DeepSeek')
                     page.locator('#c-model').fill('deepseek-chat')
@@ -1158,6 +1444,7 @@ class Chat(unittest.TestCase):
                     page.locator('#c-key').fill('example-custom')
                     page.locator('#c-add').click()
                     self.assertIn('DeepSeek', page.locator('#custom-list').inner_text())
+                    self.assertIn('Pending save', page.locator('#custom-list').inner_text())
                     page.locator('#dlg-save').click()
                     # Raw key inputs clear immediately after save; badge & Clear appear immediately without reopening.
                     self.assertEqual(page.locator('#key-or').input_value(), '')
@@ -1175,9 +1462,9 @@ class Chat(unittest.TestCase):
                     self.assertEqual(page.locator('#key-or').input_value(), '')
                     self.assertEqual(page.locator('#c-key').input_value(), '')
 
-                    page.locator('#provider').click()
-                    self.assertIn('model-name', page.locator('.dd-opt[data-value="OpenRouter"]').inner_text())
-                    page.locator('[data-dd="provider"] .dd-menu').get_by_role('option', name='DeepSeek').click()
+                    tool(page, 'provider').click()
+                    self.assertIn('model-name', page.locator('.dd-opt[data-value="OpenRouter"]').get_attribute('aria-label'))
+                    page.locator('#dd-menu-provider').get_by_role('option', name='DeepSeek').click()
                     self.assertEqual(page.locator('#provider').get_attribute('data-value'), 'DeepSeek')
                     # Verify Chinese translation renders cleanly in LTR (NO data-chat-rtl attribute!).
                     page.get_by_role('button', name='Translate', exact=True).click()
@@ -1187,9 +1474,9 @@ class Chat(unittest.TestCase):
                     self.assertIsNone(page.locator('[data-chat-fa]').get_attribute('data-chat-rtl'))
 
                     # Verify custom target language field: French renders LTR, Arabic auto-enables RTL!
-                    page.locator('#settings').click()
+                    tool(page, 'settings').click()
                     page.locator('#custom-lang').fill('FRENCH')
-                    self.assertEqual(page.locator('#seg-chat-lang button[aria-checked=true]').count(), 0)
+                    self.assertEqual(page.locator('#seg-chat-lang input:checked').count(), 0)
                     page.locator('#dlg-save').click()
                     page.locator('#dlg-close').click()
                     page.get_by_role('button', name='Translate', exact=True).click()
@@ -1198,7 +1485,7 @@ class Chat(unittest.TestCase):
                     self.assertEqual(page.locator('[data-chat-fa]').get_attribute('dir'), 'ltr')
                     self.assertIsNone(page.locator('[data-chat-fa]').get_attribute('data-chat-rtl'))
 
-                    page.locator('#settings').click()
+                    tool(page, 'settings').click()
                     self.assertEqual(page.locator('#custom-lang').input_value(), 'French')
                     # Check Arabic written in both Persian and Arabic.
                     page.locator('#custom-lang').fill('عربی' if t3 else 'العربية')
@@ -1210,7 +1497,8 @@ class Chat(unittest.TestCase):
                     self.assertEqual(page.locator('[data-chat-fa]').get_attribute('dir'), 'rtl')
                     self.assertEqual(page.locator('[data-chat-fa]').get_attribute('data-chat-rtl'), '1')
                     # Removing an active provider must never reroute new messages without consent.
-                    page.locator('#settings').click()
+                    tool(page, 'settings').click()
+                    page.locator('#providers-open').click()
                     page.locator('#custom-list button').click()
                     page.locator('#dlg-save').click()
                     self.assertEqual(page.locator('#power').get_attribute('aria-pressed'), 'false')
@@ -1227,7 +1515,9 @@ class Chat(unittest.TestCase):
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
             page = browser.new_page()
-            page.set_content("""<form data-chat-composer-form>
+            page.set_content("""<div data-message-role="assistant" data-message-id="old">
+              <div class="chat-markdown"><p>Earlier reply</p></div></div>
+              <form data-chat-composer-form>
               <div data-testid="composer-editor" contenteditable="true"></div>
               <button type="submit">Send</button></form>""")
             page.evaluate("""() => {
@@ -1246,8 +1536,16 @@ class Chat(unittest.TestCase):
                 for (const hr of el.querySelectorAll('hr')) hr.replaceWith(hr.cloneNode())
               }
             }""")
-            page.evaluate('models=>(' + script + ')("t3code", models)', MODELS)
-            page.locator('#power').click()
+            page.evaluate('models=>(' + script + ')("t3code", models, {cache:[["fa","Earlier reply","پاسخ قبلی"]]})', MODELS)
+            tool(page, 'power').click()
+            # A send should update the toolbar without serializing every cached paragraph.
+            page.wait_for_selector('[data-chat-translate]', timeout=2500)
+            page.evaluate("""() => {
+              window.historyReads = 0
+              const get = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML').get
+              Object.defineProperty(document.querySelector('.chat-markdown p'), 'innerHTML',
+                {get() { historyReads++; return get.call(this) }})
+            }""")
             edit = page.locator('[contenteditable=true]')
             page.evaluate("el.innerHTML='<p>سلام</p><p>- - - -</p><p>More details</p>'")
             edit.press('Enter')
@@ -1257,9 +1555,10 @@ class Chat(unittest.TestCase):
               document.dispatchEvent(new Event('visibilitychange'))
               finish()
             }""")
-            page.locator('#restore').wait_for(state='visible', timeout=2500)
+            tool(page, 'restore').wait_for(state='visible', timeout=2500)
             self.assertEqual(page.locator('#status').inner_text(), '')
             self.assertEqual(page.evaluate('sent.length'), 1)
+            self.assertEqual(page.evaluate('historyReads'), 0)
             self.assertEqual(edit.locator('li').get_attribute('marker'), '-')
             self.assertIn('Hello', page.evaluate('sent[0]'))
             page.evaluate("""el.innerHTML='<p>سلام</p><hr source="---" contenteditable="false"><p>Details</p>'""")
@@ -1350,7 +1649,7 @@ class Chat(unittest.TestCase):
               })
             }""")
             ag_page.evaluate('models=>(' + script + ')("Antigravity", models)', MODELS)
-            ag_page.locator('#power').click()
+            tool(ag_page, 'power').click()
             ag_page.evaluate("""() => {
               agEl.innerHTML = '<p dir="rtl"><span data-lexical-decorator="true" contenteditable="false"><span data-beautiful-mention="@chat.js">@chat.js</span></span><span data-lexical-text="true"> سلام اول</span></p><p dir="rtl"><span data-lexical-decorator="true" contenteditable="false"><span data-beautiful-mention="@bridge.py">@bridge.py</span></span><span data-lexical-text="true"> سلام دوم</span></p>'
             }""")
@@ -1444,7 +1743,7 @@ class Chat(unittest.TestCase):
                       }
                     }""")
                     page.evaluate('([app,models])=>(' + script + ')(app,models)', [app, MODELS])
-                    page.get_by_role('button', name='Translate off').click()
+                    tool(page, 'power').click()
                     edit = page.locator('[contenteditable]')
                     for scenario in ('error', 'edited', 'send'):
                         edit.fill('بررسی کن' if scenario != 'send' else 'لطفاً بررسی کن')
@@ -1572,7 +1871,7 @@ class Chat(unittest.TestCase):
               addMsg('m1', 'Initial message')
             }""")
             page.evaluate('models=>(' + script + ')("t3code", models)', MODELS)
-            page.locator('#power').click()
+            tool(page, 'power').click()
             page.evaluate("bump(2000); chatTranslationTick()")
             # Switch away to another thread -> chat.js emits watch(thread-11111111) + activeThread(thread-22222222).
             page.evaluate("""() => {
@@ -1631,12 +1930,11 @@ class Chat(unittest.TestCase):
                     script = re.sub(r"mode\s*:\s*'closed'", "mode:'open'", Path('chat.js').read_text(encoding="utf8"))
                     page.evaluate('([app,models])=>(' + script + ')(app,models)', [app, MODELS])
                     edit = page.locator('[contenteditable=true]')
-                    self.assertEqual(page.locator('#provider').get_attribute('title'), ('gpt-6-luna · low' if t3 else 'gemini-helium-low'))
+                    self.assertIn(('gpt-6-luna · low' if t3 else 'gemini-helium-low'), page.locator('#provider').get_attribute('aria-label'))
                     self.assertTrue(page.locator('#show').is_hidden())
                     self.assertTrue(page.locator('#last').is_hidden())
                     self.assertTrue(page.locator('#restore').is_hidden())
-                    # Drawer icon collapses and expands the toolbar cleanly.
-                    page.locator('#collapse').click()
+                    # The detached launcher starts collapsed.
                     self.assertEqual(page.locator('#collapse').get_attribute('aria-expanded'), 'false')
                     self.assertTrue(page.locator('#power').is_hidden())
                     page.locator('#collapse').click()
@@ -1651,10 +1949,10 @@ class Chat(unittest.TestCase):
                     page.locator('#mode').focus()
                     page.keyboard.press('ArrowDown')
                     self.assertEqual(page.locator('#mode').get_attribute('data-value'), 'smart')
-                    self.assertTrue(page.locator('[data-dd="mode"] .dd-menu').is_visible())
+                    self.assertTrue(page.locator('#dd-menu-mode').is_visible())
                     page.evaluate("window.escSeen = 0; document.addEventListener('keydown', e => { if(e.key==='Escape') window.escSeen++ })")
                     page.keyboard.press('Escape')
-                    self.assertFalse(page.locator('[data-dd="mode"] .dd-menu').is_visible())
+                    self.assertFalse(page.locator('#dd-menu-mode').is_visible())
                     self.assertEqual(page.evaluate('window.escSeen'), 0)
                     page.evaluate("document.dispatchEvent(new CustomEvent('chat-translate-replace', {detail: 'new-world'}))")
                     self.assertEqual(page.locator('#chat-translate-desktop').count(), 0)
@@ -1663,7 +1961,7 @@ class Chat(unittest.TestCase):
                     edit.fill("سلام")
                     edit.press('Enter')
                     self.assertEqual(page.evaluate('sent.pop()'), 'سلام')
-                    page.locator('#power').click()
+                    tool(page, 'power').click()
                     # Unfocused window send: hitting Enter and switching windows (document.hasFocus()=false) must STILL send!
                     edit.fill("تغییر نده")
                     page.evaluate("document.hasFocus = () => false")
@@ -1692,10 +1990,10 @@ class Chat(unittest.TestCase):
                     self.assertEqual(layer.inner_text(), "تمام شد")
                     self.assertTrue(page.locator('.chat-markdown p:first-child').is_hidden())
                     self.assertEqual(page.locator('.chat-markdown p:first-child').text_content(), 'Finished.')
-                    page.locator('#show').click()
+                    tool(page, 'show').click()
                     self.assertEqual(layer.count(), 0)
                     self.assertEqual(page.locator('.chat-markdown').inner_text(), 'Finished.')
-                    page.locator('#show').click()
+                    tool(page, 'show').click()
                     self.assertTrue(layer.is_visible() and layer.get_attribute('dir') == 'rtl')
                     page.evaluate("""() => {
                       let el=document.querySelector('.chat-markdown')
@@ -1719,10 +2017,10 @@ class Chat(unittest.TestCase):
                     self.assertTrue(page.evaluate('followed'))
                     self.assertFalse(page.evaluate('window.ran'))
                     for _ in range(2):
-                        page.locator('#show').click()
+                        tool(page, 'show').click()
                         self.assertTrue(page.evaluate("document.querySelector('code').parentNode.innerHTML===original"))
                         self.assertIsNone(page.evaluate("document.querySelector('code').parentNode.getAttribute('dir')"))
-                        page.locator('#show').click()
+                        tool(page, 'show').click()
                         self.assertTrue(page.evaluate("""specials.every(n=>n.isConnected && n.getClientRects().length) &&
                           document.querySelectorAll('img,video,code').length===3"""))
                     page.locator('.chat-markdown button').click()
@@ -1750,10 +2048,10 @@ class Chat(unittest.TestCase):
                     page.wait_for_timeout(350)
                     self.assertEqual(page.evaluate('sent.length'), 1)
                     self.assertEqual(edit.inner_text(), 'Edited before submit')
-                    page.locator('#power').click()
+                    tool(page, 'power').click()
                     self.assertEqual(layer.count(), 0)
                     self.assertEqual(page.locator('a strong').inner_text(), 'guide')
-                    page.locator('#power').click()
+                    tool(page, 'power').click()
                     self.assertEqual(layer.count(), 3)
                     page.evaluate("""() => {
                       const editor = document.querySelector('[contenteditable=true]')
@@ -1801,17 +2099,17 @@ class Chat(unittest.TestCase):
                     self.assertEqual(page.evaluate("document.querySelector('.chat-markdown ul').getAttribute('dir')"), 'rtl')
                     bdis = page.evaluate("[...document.querySelectorAll('.chat-markdown ul [data-chat-fa] bdi[dir=ltr]')].map(b=>b.textContent)")
                     self.assertTrue(any('v2.1' in x for x in bdis) and any('+12%' in x for x in bdis) and any('bridge.py' in x for x in bdis))
-                    page.locator('#show').click()
+                    tool(page, 'show').click()
                     self.assertTrue(page.evaluate("document.querySelector('.chat-markdown p:last-child').innerHTML === sovOriginal"))
                     self.assertIsNone(page.evaluate("document.querySelector('.chat-markdown ul').getAttribute('dir')"))
-                    page.locator('#show').click()
-                    page.locator('#restore').click()
-                    page.locator('#restore').wait_for(state='hidden', timeout=2000)
+                    tool(page, 'show').click()
+                    tool(page, 'restore').click()
+                    tool(page, 'restore').wait_for(state='hidden', timeout=2000)
                     self.assertIn('سلام', edit.inner_text())
                     self.assertIn('ادامه', edit.inner_text())
                     self.assertTrue(page.evaluate('objects.every(n=>n.isConnected)'))
                     # Optional draft review + opt-in "Ask assistant to reply in English" checkboxes inside Settings popup.
-                    page.locator('#settings').click()
+                    tool(page, 'settings').click()
                     self.assertTrue(page.locator('#block-sensitive').is_checked())
                     page.locator('#block-sensitive').uncheck()
                     self.assertFalse(page.locator('#block-sensitive').is_checked())
@@ -1820,7 +2118,7 @@ class Chat(unittest.TestCase):
                     page.locator('#reply-en').check()
                     page.locator('#dlg-close').click()
                     edit.press('Enter')
-                    page.locator('#restore').wait_for(state='visible', timeout=2000)
+                    tool(page, 'restore').wait_for(state='visible', timeout=2000)
                     self.assertIn('Hello', edit.inner_text())
                     self.assertEqual(page.evaluate('sent.length'), 2)
                     edit.press('Enter')
@@ -1828,7 +2126,7 @@ class Chat(unittest.TestCase):
                     sent_text, intact3 = page.evaluate('sent.at(-1)')
                     self.assertTrue(intact3)
                     self.assertEqual(sent_text.count('Please reply in English.'), 1)
-                    page.locator('#settings').click()
+                    tool(page, 'settings').click()
                     page.locator('#review').uncheck()
                     page.locator('#reply-en').uncheck()
                     page.locator('#dlg-close').click()

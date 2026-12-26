@@ -26,6 +26,8 @@ def schema(db):
         CREATE INDEX IF NOT EXISTS quota_history ON quota_samples(profile,at);
         CREATE TABLE IF NOT EXISTS quota_meter(
             profile TEXT PRIMARY KEY, at INTEGER, pool TEXT, reset INTEGER, remaining REAL);
+        CREATE TABLE IF NOT EXISTS quota_profiles(
+            profile TEXT PRIMARY KEY, model TEXT, effort TEXT, pool TEXT, reset INTEGER);
     """)
 
 
@@ -120,7 +122,7 @@ def benchmark(path, progress=lambda kind: None, expected=None):
         try:
             def activity():
                 return counter(db)[0], db.execute(
-                    "SELECT calls,updated FROM usage WHERE provider='Antigravity'").fetchone()
+                    "SELECT coalesce(sum(calls),0) FROM usage WHERE provider='Antigravity'").fetchone()
 
             initial = activity()
 
@@ -238,6 +240,8 @@ def benchmark(path, progress=lambda kind: None, expected=None):
                 check()
                 db.execute("INSERT OR REPLACE INTO quota_meter VALUES(?,?,?,?,?)",
                            (before[1], int(before[0]), *before[2:]))
+                db.execute("INSERT OR REPLACE INTO quota_profiles VALUES(?,?,?,?,?)",
+                           (before[1], model, effort, before[2], int(before[3])))
                 return {s[2]: save(db, *s) for s in samples}
         finally:
             with db:
@@ -247,14 +251,16 @@ def benchmark(path, progress=lambda kind: None, expected=None):
 
 def poll(path, previous):
     with closing(sqlite3.connect(path)) as db:
+        schema(db)
         seq, latest = counter(db)
         now = time.time()
+        model, effort, cur_key = current()
         if db.execute("SELECT 1 FROM quota_samples WHERE (kind='running' AND at>?) OR (kind='boundary' AND at>=?)",
                       (now-1200, previous[0][0]-1 if previous else now-35)).fetchone():
             return None
         # After two idle controls, sleep until a real translation wakes the sampler.
         if (previous and previous[1] == seq and previous[2] >= 2
-                and previous[0][1] == current()[2] and previous[0][3] > now):
+                and previous[0][1] == cur_key and previous[0][3] > now):
             return previous
         if now - latest < 35 or translating():
             return previous
@@ -265,6 +271,8 @@ def poll(path, previous):
         with db:
             db.execute("INSERT OR REPLACE INTO quota_meter VALUES(?,?,?,?,?)",
                        (reading[1], int(reading[0]), *reading[2:]))
+            db.execute("INSERT OR REPLACE INTO quota_profiles VALUES(?,?,?,?,?)",
+                       (reading[1], model, effort, reading[2], int(reading[3])))
             if previous:
                 start, first, idle = previous
                 seconds = reading[0] - start[0]
@@ -280,6 +288,7 @@ def poll(path, previous):
             db.execute("DELETE FROM quota_calls WHERE at<?", (cutoff,))
             db.execute("DELETE FROM quota_samples WHERE at<?", (cutoff,))
             db.execute("DELETE FROM quota_meter WHERE reset<=?", (now,))
+            db.execute("DELETE FROM quota_profiles WHERE reset<=?", (cutoff,))
     return reading, seq, quiet
 
 
@@ -300,15 +309,23 @@ async def monitor(path, enabled):
             baseline = None
             meter_failed = True
             await asyncio.sleep(300)
-        await asyncio.sleep(120 if baseline else 15)
+        if baseline:
+            # Wake promptly if an hourly OAuth refresh or model switch changes the credential stamp.
+            for _ in range(8):
+                await asyncio.sleep(15)
+                if not enabled() or current()[2] != baseline[0][1]:
+                    break
+        else:
+            await asyncio.sleep(15)
 
 
 def estimate(activity, idle):
     """Estimate weekly percentage points per returned call with independent background controls."""
     if len(activity) < 3 or len(idle) < 2:
         return None
-    background = [delta / seconds for seconds, delta in idle]
-    rate = statistics.mean(background)
+    idle_seconds = sum(s for s, d in idle)
+    rate = sum(d for s, d in idle) / idle_seconds
+    background = [d - s * rate for s, d in idle]
     duration = sum(s for s, n, d in activity)
     calls = sum(n for s, n, d in activity)
     net = [d - s * rate for s, n, d in activity]
@@ -318,12 +335,12 @@ def estimate(activity, idle):
     # Ratio estimator, including uncertainty in the independently measured idle rate.
     residuals = [d - n * mean for d, (_, n, _) in zip(net, activity)]
     variance = (len(activity) * statistics.variance(residuals)
-                + duration ** 2 * statistics.variance(background) / len(background)) / calls ** 2
+                + (duration / idle_seconds) ** 2 * len(idle) * statistics.variance(background)) / calls ** 2
     df = min(len(activity), len(idle)) - 1
     critical = (12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228)[min(df, 10)-1]
     margin = critical * math.sqrt(variance)
     return dict(perCall=mean, low=max(0, mean-margin), high=mean+margin,
-                hours11=mean * calls * 39600 / (duration + sum(s for s, d in idle)))
+                hours11=mean * calls * 39600 / (duration + idle_seconds))
 
 
 def summary(path, period):
@@ -334,21 +351,36 @@ def summary(path, period):
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         if not db.execute("SELECT 1 FROM sqlite_master WHERE name='quota_calls'").fetchone():
             return result
-        meter = db.execute("SELECT at,pool,remaining FROM quota_meter WHERE profile=? AND reset>?",
-                           (key, time.time())).fetchone()
+        profiles = [key]
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='quota_profiles'").fetchone():
+            meta = db.execute("SELECT model, effort, pool, reset FROM quota_profiles WHERE profile=?", (key,)).fetchone()
+            if meta:
+                siblings = [r[0] for r in db.execute(
+                    "SELECT profile FROM quota_profiles WHERE model=? AND effort=? AND pool=? AND reset=?", meta
+                ).fetchall()]
+                if siblings:
+                    profiles = list(dict.fromkeys([key, *siblings]))
+        placeholders = ",".join("?" * len(profiles))
+        meter = db.execute(
+            f"SELECT at,pool,remaining FROM quota_meter WHERE profile IN ({placeholders}) AND reset>? ORDER BY at DESC LIMIT 1",
+            (*profiles, time.time()),
+        ).fetchone()
         if meter:
             result["meter"] = dict(at=meter[0], group=meter[1], remaining=meter[2])
-        result["running"] = bool(db.execute("SELECT 1 FROM quota_samples WHERE profile=? AND kind='running' AND at>?",
-                                            (key, time.time()-1200)).fetchone())
+        result["running"] = bool(db.execute(
+            f"SELECT 1 FROM quota_samples WHERE profile IN ({placeholders}) AND kind='running' AND at>?",
+            (*profiles, time.time()-1200),
+        ).fetchone())
         for days in period:
             since = int(db.execute("SELECT strftime('%s','now','localtime','start of day',?,'utc')",
                                    (f"-{days-1} days",)).fetchone()[0])
-            rows = db.execute("""SELECT kind,seconds,calls,delta,trial FROM quota_samples
-                                 WHERE profile=? AND at>=? AND at-seconds>=? ORDER BY at""",
-                              (key, since, since)).fetchall()
+            rows = db.execute(f"""SELECT kind,seconds,calls,delta,trial FROM quota_samples
+                                  WHERE profile IN ({placeholders}) AND at>=? AND at-seconds>=? ORDER BY at""",
+                              (*profiles, since, since)).fetchall()
             active = [(s,n,d) for k,s,n,d,t in rows if k == 'active']
             idle = [(s,d) for k,s,n,d,t in rows if k == 'idle']
-            calls = db.execute("SELECT count(*) FROM quota_calls WHERE profile=? AND at>=?", (key, since)).fetchone()[0]
+            calls = db.execute(f"SELECT count(*) FROM quota_calls WHERE profile IN ({placeholders}) AND at>=?",
+                               (*profiles, since)).fetchone()[0]
             stats = dict(calls=calls, windows=len(active), idle=len(idle), measured=sum(n for s,n,d in active))
             calc = estimate(active, idle)
             if calc:
@@ -361,7 +393,9 @@ def summary(path, period):
                       and all(v.get(k, 0) > 0 for k in ("fa", "en", "previous", "updated"))]
             if paired:
                 means = {k: statistics.mean(c[k] for c in paired) for k in ("fa", "en", "previous", "updated", "cache")}
-                stats["comparison"] = dict(**means, count=len(paired), net=means["fa"]-means["en"]-means["updated"])
+                margins = [round(c["fa"] - c["en"] - c["updated"], 10) for c in paired]
+                stats["comparison"] = dict(**means, count=len(paired), net=round(statistics.mean(margins), 10),
+                                           netMin=min(margins), netMax=max(margins))
             result["periods"][days] = stats
     return result
 
