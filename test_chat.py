@@ -2262,5 +2262,266 @@ class Chat(unittest.TestCase):
                 )
 
 
+    def test_qa_cards_and_subagent_outputs(self):
+        script = Path("chat.js").read_text(encoding="utf8").replace("mode: 'closed'", "mode: 'open'")
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            # 1) T3 Code: Q&A banner above composer + expanded & compact subagent .chat-markdown + closed <details>
+            page = browser.new_page(viewport={"width": 1000, "height": 700})
+            page.set_content("""<div data-chat-column>
+              <div data-message-role="user"><div class="chat-markdown"><p>User message stays untouched</p></div></div>
+              <details><summary>Hidden</summary><div class="chat-markdown"><p>Collapsed log must not translate</p></div></details>
+              <div class="work-row"><span class="truncate"><span class="chat-markdown">Compact subagent preview stays idle until clicked</span></span></div>
+              <div class="subagent-card"><span class="chat-markdown">Subagent finished auditing the database schema safely.</span></div>
+              <form data-chat-composer-form>
+                <div data-slot="composer-banner-attachment">
+                  <h3>Which deployment target should we use?</h3>
+                  <button type="button" id="opt-a">Deploy to staging server first</button>
+                  <button type="button" id="opt-b"><span>Ctrl+1</span><span>Publish directly to production</span></button>
+                  <button type="button" id="opt-cancel"><span>Cancel</span></button>
+                </div>
+                <div data-slot="composer-banner-attachment" id="rate-banner"><p>Rate limit warning</p><button type="button">Dismiss</button></div>
+                <div data-testid="composer-editor" contenteditable="true"></div>
+              </form>
+            </div>""")
+            page.evaluate("""() => {
+              window.calls = [];
+              window.clicked = [];
+              document.getElementById('opt-a').onclick = () => window.clicked.push('A');
+              document.getElementById('opt-b').onclick = () => window.clicked.push('B');
+              window.chatStore = raw => {
+                const m = JSON.parse(raw);
+                if (m.type === 'lookup') chatStoreResult([m.id, {}]);
+              };
+              window.translateText = raw => {
+                const [id, prov, dir, body] = JSON.parse(raw);
+                window.calls.push(body);
+                const out = body.split('\\n⟦P⟧\\n').map(p => 'ترجمه: ' + p).join('\\n⟦P⟧\\n');
+                setTimeout(() => chatResult(id, out, ''), 10);
+              };
+            }""")
+            page.evaluate('models=>(' + script + ')("t3code",models,{appState:{on:true,provider:"Codex",mode:"smart",targetLang:"fa"}})', MODELS)
+            page.wait_for_function("() => document.querySelector('#opt-a [data-chat-fa]') && document.querySelector('#opt-b [data-chat-fa]')", timeout=4000)
+            # Q&A card heading + both options translated in a single batched call; clicking translated button still fires host handler!
+            qa_calls = [c for c in page.evaluate("window.calls") if "Which deployment target" in c]
+            self.assertEqual(len(qa_calls), 1)
+            self.assertIn("Deploy to staging server first", qa_calls[0])
+            self.assertIn("Publish directly to production", qa_calls[0])
+            self.assertNotIn("Cancel", qa_calls[0])
+            self.assertNotIn("Ctrl+1", qa_calls[0])
+            page.locator('#opt-a [data-chat-fa]').click()
+            page.locator('#opt-b [data-chat-fa]').click()
+            self.assertEqual(page.evaluate("window.clicked"), ['A', 'B'])
+            # Collapsed <details>, user message, and Dismiss-only rate-limit banner must NEVER auto-translate; compact truncated card stays idle.
+            all_bodies = "\n".join(page.evaluate("window.calls"))
+            self.assertNotIn("Collapsed log", all_bodies)
+            self.assertNotIn("User message stays", all_bodies)
+            self.assertNotIn("Rate limit warning", all_bodies)
+            self.assertNotIn("Compact subagent preview", all_bodies)
+            # Subagent bare <span class="chat-markdown"> has a translate button placed cleanly right after it and translates on click.
+            sub_btn = page.locator('.subagent-card [data-chat-translate] button')
+            sub_btn.wait_for(timeout=2000)
+            sub_btn.click()
+            page.wait_for_function("() => document.querySelector('.subagent-card [data-chat-fa]')", timeout=3000)
+            self.assertIn('ترجمه:', page.locator('.subagent-card [data-chat-fa]').inner_text())
+            page.close()
+
+            # 2) Antigravity: turn-cards-container Q&A + browser-subagent-row + open <details open>, while worked-for-collapsible stays skipped
+            page = browser.new_page(viewport={"width": 1000, "height": 700})
+            page.set_content("""<div data-testid="conversation-view">
+              <div data-testid="agent-response">
+                <div data-testid="worked-for-collapsible"><p>Collapsed thinking trace stays skipped</p></div>
+                <div data-step-index="1">
+                  <div data-testid="browser-subagent-row"><span>Subagent checked the checkout form and found zero regressions.</span></div>
+                </div>
+                <div data-testid="turn-cards-container">
+                  <div class="qa-card"><p>Proceed with running the migration script?</p><button type="button" id="ag-opt">Run migration on staging</button></div>
+                  <div data-testid="task-card"><p>Background task card with Copy only</p><button type="button">Copy</button></div>
+                </div>
+              </div>
+              <div class="composer-wrap">
+                <div data-testid="interaction-takeover-card">
+                  <div data-testid="ask-question-header-text"><div><p>Which database engine should this service use?</p></div></div>
+                  <div role="radiogroup">
+                    <label data-testid="ask-question-option"><input type="radio" name="db" id="db-1"><div data-testid="ask-question-shortcut-badge"><span>1</span></div><div data-testid="ask-question-option-text"><div><p>Keep SQLite with WAL mode enabled</p></div></div></label>
+                    <label data-testid="ask-question-option"><input type="radio" name="db" id="db-2"><div data-testid="ask-question-shortcut-badge"><span>2</span></div><div data-testid="ask-question-option-text"><div><p>Migrate to PostgreSQL for concurrent writes</p></div></div></label>
+                    <button type="button" data-testid="interaction-skip-button">Skip</button>
+                    <button type="button" data-testid="interaction-continue-button">Continue</button>
+                  </div>
+                </div>
+                <div data-testid="agent-input-box"><div data-lexical-editor="true" aria-label="Message input" contenteditable="true"></div></div>
+              </div>
+            </div>""")
+            page.evaluate("""() => {
+              window.calls = [];
+              window.agClicked = 0;
+              document.getElementById('ag-opt').onclick = () => window.agClicked++;
+              window.chatStore = raw => {
+                const m = JSON.parse(raw);
+                if (m.type === 'lookup') chatStoreResult([m.id, {}]);
+              };
+              window.translateText = raw => {
+                const [id, prov, dir, body] = JSON.parse(raw);
+                window.calls.push(body);
+                const out = body.split('\\n⟦P⟧\\n').map(p => 'ترجمه: ' + p).join('\\n⟦P⟧\\n');
+                setTimeout(() => chatResult(id, out, ''), 10);
+              };
+            }""")
+            page.evaluate('models=>(' + script + ')("Antigravity",models,{appState:{on:true,provider:"Antigravity",mode:"auto",targetLang:"fa"},views:{"ag:/":{showAll:true,choices:[],seen:["0"]}}})', MODELS)
+            # Q&A card inside turn-cards-container AND Antigravity interaction-takeover-card (header + all options) auto-translate!
+            page.wait_for_function("() => document.querySelector('#ag-opt [data-chat-fa]') && document.querySelectorAll('[data-testid=\"ask-question-option\"] [data-chat-fa]').length === 2", timeout=4000)
+            page.locator('#ag-opt [data-chat-fa]').click()
+            self.assertEqual(page.evaluate("window.agClicked"), 1)
+            # Clicking a translated option label still checks the underlying radio input.
+            page.locator('[data-testid="ask-question-option"] [data-chat-fa]').nth(1).click()
+            self.assertTrue(page.locator('#db-2').is_checked())
+            takeover_calls = [c for c in page.evaluate("window.calls") if "Which database engine" in c]
+            self.assertEqual(len(takeover_calls), 1)
+            self.assertIn("Keep SQLite with WAL mode enabled", takeover_calls[0])
+            self.assertIn("Migrate to PostgreSQL for concurrent writes", takeover_calls[0])
+            self.assertNotIn("Continue", takeover_calls[0])
+            # Existing subagent card & task-card on known thread stay idle (quota-safe) until clicked, then subagent translates cleanly.
+            initial_bodies = "\n".join(page.evaluate("window.calls"))
+            self.assertNotIn("Subagent checked the checkout", initial_bodies)
+            self.assertNotIn("Background task card", initial_bodies)
+            self.assertNotIn("Collapsed thinking trace", initial_bodies)
+            page.locator('[data-testid="browser-subagent-row"] [data-chat-translate] button').click()
+            page.wait_for_function("() => document.querySelector('[data-testid=\"browser-subagent-row\"] [data-chat-fa]')", timeout=4000)
+            self.assertNotIn("Collapsed thinking trace", "\n".join(page.evaluate("window.calls")))
+            browser.close()
+
+    def test_thinking_mode_off_click_auto(self):
+        script = Path("chat.js").read_text(encoding="utf8").replace("mode: 'closed'", "mode: 'open'")
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            page = browser.new_page(viewport={"width": 1000, "height": 700})
+            page.set_content("""<div data-chat-column>
+              <button type="button" class="group/live-work flex w-full">
+                <div class="group/timeline-row">
+                  <div class="text-secondary-label">
+                    <span class="line-clamp-4"><span class="chat-markdown">Thinking about the cache invalidation strategy carefully.</span></span>
+                  </div>
+                </div>
+              </button>
+              <form data-chat-composer-form><div data-testid="composer-editor" contenteditable="true"></div></form>
+            </div>""")
+            page.evaluate("""() => {
+              window.calls = [];
+              window.saved = [];
+              window.chatStore = raw => {
+                const m = JSON.parse(raw);
+                if (m.type === 'lookup') chatStoreResult([m.id, {}]);
+                if (m.type === 'save' && m.appState) window.saved.push(m.appState.thinkMode);
+              };
+              window.translateText = raw => {
+                const [id, prov, dir, body] = JSON.parse(raw);
+                window.calls.push(body);
+                setTimeout(() => chatResult(id, 'فکر: ' + body, ''), 10);
+              };
+            }""")
+            # Default thinkMode is 'click' (auto OFF), even when reply mode is 'auto' and a new thinking row arrives.
+            page.evaluate('models=>(' + script + ')("t3code",models,{appState:{on:true,provider:"Codex",mode:"auto",targetLang:"fa"}})', MODELS)
+            # Switching main reply mode (Auto -> Smart -> Auto) must NEVER trigger or flip thinking blocks when thinkMode is 'click'.
+            page.locator('#collapse').click()
+            page.locator('#mode').click()
+            page.locator('#dd-menu-mode [data-value="smart"]').click()
+            page.locator('#mode').click()
+            page.locator('#dd-menu-mode [data-value="auto"]').click()
+            page.wait_for_timeout(1200)
+            self.assertEqual(page.evaluate("window.calls"), [])
+            # Translate button is placed outside the outer <button class="group/live-work"> (never nested inside a button).
+            btn = page.locator('button.group\\/live-work + [data-chat-translate] button')
+            btn.wait_for(timeout=2000)
+            # Click-to-translate translates the thinking block on demand.
+            btn.click()
+            page.wait_for_function("() => document.querySelector('button.group\\\\/live-work [data-chat-fa]')", timeout=3000)
+            self.assertEqual(len(page.evaluate("window.calls")), 1)
+            # Switching thinkMode to 'off' in Settings removes thinking controls and restores original English immediately.
+            tool(page, 'settings').click()
+            self.assertTrue(page.locator('#seg-think-mode input[value="click"]').is_checked())
+            page.locator('#seg-think-mode input[value="off"]').click(force=True)
+            page.wait_for_timeout(150)
+            self.assertEqual(page.locator('[data-chat-fa]').count(), 0)
+            self.assertEqual(page.locator('[data-chat-translate]').count(), 0)
+            self.assertEqual(page.evaluate("window.saved.at(-1)"), 'off')
+            # Switching thinkMode to 'auto' auto-translates thinking even when main reply mode is 'manual'.
+            page.locator('#seg-think-mode input[value="auto"]').click(force=True)
+            page.locator('#dlg-close').click()
+            page.locator('#mode').click()
+            page.locator('#dd-menu-mode [data-value="manual"]').click()
+            page.evaluate("""() => {
+              const b = document.createElement('button');
+              b.type = 'button';
+              b.className = 'group/live-work flex w-full';
+              b.innerHTML = '<div class="group/timeline-row"><div class="text-secondary-label"><span class="line-clamp-4"><span class="chat-markdown">Second live thought arriving dynamically now.</span></span></div></div>';
+              document.querySelector('[data-chat-column]').insertBefore(b, document.querySelector('form'));
+            }""")
+            page.wait_for_function("() => window.calls.some(c => c.includes('Second live thought'))", timeout=4000)
+            self.assertEqual(page.evaluate("window.saved.at(-1)"), 'auto')
+            browser.close()
+
+    def test_selection_translate_pill_and_shortcut(self):
+        script = Path("chat.js").read_text(encoding="utf8").replace("mode: 'closed'", "mode: 'open'")
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            page = browser.new_page(viewport={"width": 1000, "height": 640})
+            page.set_content("""<div data-chat-column>
+              <div id="custom-banner">Worker exited with status code 137 due to memory limit.</div>
+              <form data-chat-composer-form><div data-testid="composer-editor" contenteditable="true">Draft text inside composer</div></form>
+            </div>""")
+            page.evaluate("""() => {
+              window.calls = [];
+              window.chatStore = raw => {
+                const m = JSON.parse(raw);
+                if (m.type === 'lookup') chatStoreResult([m.id, {}]);
+              };
+              window.translateText = raw => {
+                const [id, prov, dir, body] = JSON.parse(raw);
+                window.calls.push(body);
+                setTimeout(() => chatResult(id, 'ترجمهٔ انتخاب: ' + body, ''), 10);
+              };
+            }""")
+            page.evaluate('models=>(' + script + ')("t3code",models,{appState:{on:true,provider:"Codex",mode:"manual",targetLang:"fa"}})', MODELS)
+            # Selecting text in composer must NOT open the selection pill.
+            page.evaluate("""() => {
+              const r = document.createRange();
+              r.selectNodeContents(document.querySelector('[data-testid="composer-editor"]'));
+              const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+              document.dispatchEvent(new MouseEvent('mouseup', {bubbles: true}));
+            }""")
+            page.wait_for_timeout(200)
+            self.assertTrue(page.locator('#sel-pill').is_hidden())
+            # Selecting text in a custom non-reply banner shows the floating pill; clicking translates & caches.
+            page.evaluate("""() => {
+              const r = document.createRange();
+              r.selectNodeContents(document.getElementById('custom-banner'));
+              const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+              document.dispatchEvent(new MouseEvent('mouseup', {bubbles: true}));
+            }""")
+            page.locator('#sel-pill').wait_for(state='visible', timeout=2000)
+            page.locator('#sel-pill').click()
+            page.locator('#sel-pop').wait_for(state='visible', timeout=2000)
+            page.wait_for_function("() => document.querySelector('#chat-translate-modal').shadowRoot.querySelector('#sel-body').textContent.includes('ترجمهٔ انتخاب:')", timeout=3000)
+            self.assertEqual(page.locator('#sel-body').get_attribute('data-rtl'), 'true')
+            self.assertEqual(page.locator('#sel-body').get_attribute('lang'), 'fa')
+            self.assertEqual(page.evaluate("window.calls.length"), 1)
+            # Escape dismisses popover; Alt+T re-opens immediately from cache with 0 extra provider calls; scroll dismisses it.
+            page.keyboard.press('Escape')
+            self.assertTrue(page.locator('#sel-pop').is_hidden())
+            page.keyboard.press('Alt+t')
+            page.locator('#sel-pop').wait_for(state='visible', timeout=2000)
+            self.assertEqual(page.evaluate("window.calls.length"), 1)
+            page.evaluate("window.dispatchEvent(new Event('scroll'))")
+            self.assertTrue(page.locator('#sel-pop').is_hidden())
+            # When Translate is OFF, Alt+T must NOT open popover or spend quota.
+            page.locator('#collapse').click()
+            page.locator('#power').click()
+            page.keyboard.press('Alt+t')
+            page.wait_for_timeout(150)
+            self.assertTrue(page.locator('#sel-pop').is_hidden())
+            self.assertEqual(page.evaluate("window.calls.length"), 1)
+            browser.close()
+
+
 if __name__ == "__main__":
     unittest.main()

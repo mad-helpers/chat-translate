@@ -328,6 +328,14 @@
     period: ['Period','بازهٔ زمانی','时间范围','Periodo'],
     incomplete: ['Partial reports. Missing counts appear as a dash.','گزارش‌ها ناقص‌اند. خط تیره یعنی آماری در دسترس نیست.','报告不完整。缺失数据以短横线表示。','Informes parciales. Los datos ausentes se indican con un guion.'],
     both: ['Both apps · Reported tokens','هر دو برنامه · توکن‌های گزارش‌شده','两个应用 · 已报告的用量','Ambas aplicaciones · Tokens registrados'],
+    selBtn: ['Translate selection (Alt+T)','ترجمهٔ متن انتخاب‌شده (Alt+T)','翻译选中内容 (Alt+T)','Traducir selección (Alt+T)'],
+    copyTr: ['Copy translation','کپی ترجمه','复制译文','Copiar traducción'],
+    copied: ['Copied','کپی شد','已复制','Copiado'],
+    thinkLabel: ['Model thinking process','فرآیند فکر مدل','模型思考过程','Pensamiento del modelo'],
+    thinkHint: ['Separate from Smart / Auto reply modes','جدا از حالت‌های هوشمند و خودکار پاسخ‌ها','独立于回复的智能/自动模式','Independiente de los modos de respuesta'],
+    thinkOff: ['Off','خاموش','关闭','No'],
+    thinkClick: ['Click','با کلیک','点击翻译','Al clic'],
+    thinkAuto: ['Auto','خودکار','自动','Auto'],
   }
   for (const [i, lang] of ['en','fa','zh','es'].entries()) {
     for (const [key, values] of Object.entries(panelCopy)) I18N[lang][key] = values[i]
@@ -355,6 +363,7 @@
     test: glyph('M2 12h5l3-8 4 16 3-8h5'),
     add: glyph('M4 12h16M12 4v16'),
     remove: glyph('M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7'),
+    copy: glyph('M9 9h11v11H9zM5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'),
     previous: glyph('m15 5-7 7 7 7'),
     next: glyph('m9 5 7 7-7 7'),
     run: glyph('M6 3.5v17L20 12z'),
@@ -509,6 +518,19 @@ SOFTWARE. */
       border-radius:12px;pointer-events:none;overflow-wrap:anywhere;white-space:pre-line;animation:rise .12s ease;--lg-glass:${theme.ctrlBg}fa}
     #tip:lang(fa){font-size:15px;line-height:1.65}
     #tip[data-compact=true]{padding-block:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:none}
+    #sel-pill{position:fixed;z-index:4;width:32px;height:32px;border-radius:50%;padding:0;pointer-events:auto;border:1px solid ${theme.chipBorder};--lg-glass:${theme.ctrlBg}f2;color:${theme.onBg};animation:rise .12s ease}
+    #sel-pill svg{width:16px;height:16px}
+    #sel-pop{position:fixed;z-index:4;width:min(380px,calc(100vw - 24px));max-height:min(280px,calc(100dvh - 24px));display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:18px;pointer-events:auto;--lg-glass:${theme.barBg}f5;animation:rise .14s ease}
+    #sel-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+    #sel-head span{font-size:12px;font-weight:600;color:${theme.onBg};letter-spacing:0}
+    #sel-pop:lang(fa) #sel-head span{font-size:15px}
+    #sel-head div{display:flex;gap:4px}
+    #sel-head button{width:28px;height:28px;border-radius:10px}
+    #sel-head button svg{width:16px;height:16px}
+    #sel-body{overflow:auto;font-size:14px;line-height:1.65;color:${theme.fg};overflow-wrap:anywhere;white-space:pre-wrap;scrollbar-width:thin}
+    #sel-body[data-rtl=true]{direction:rtl;unicode-bidi:isolate;text-align:right;font-family:Vazirmatn,"Vazirmatn UI",Tahoma,sans-serif;font-size:15px;line-height:1.75}
+    #sel-body bdi{unicode-bidi:isolate;direction:ltr}
+    #sel-body[data-err=true]{color:${theme.danger}}
     #tour{text-align:center;align-items:center;justify-content:safe center}
     #tour-art{display:flex;gap:8px;align-items:center;padding:12px;border-radius:24px;--lg-glass:#ffffff09}
     #tour-art svg{width:28px;height:28px;margin:8px;color:${theme.muted}}
@@ -534,7 +556,8 @@ SOFTWARE. */
     .dlg-body>*{flex:none;min-width:0}
     .group{display:flex;flex-direction:column;gap:12px}
     .group-title{font-size:14px;font-weight:600;margin:0}
-    #sec-behavior{padding-top:16px;border-top:1px solid #ffffff18;margin-top:8px}
+    #sec-behavior,#sec-thinking{padding-top:16px;border-top:1px solid #ffffff18;margin-top:8px}
+    #think-hint{font-size:12px;color:${theme.muted};margin-top:-6px}
     .dlg-foot{display:flex;align-items:center;gap:8px;padding:12px 20px;border-top:1px solid #ffffff14}
     .dlg-msg{flex:1;font-size:13px;color:${theme.muted};overflow-wrap:anywhere;max-height:72px;overflow:auto}
     .dlg-msg.err{color:${theme.danger}}
@@ -623,6 +646,11 @@ SOFTWARE. */
     @media(forced-colors:active){.chk-row input{appearance:auto}.chk-row input::after{display:none}}
   </style>
   <div id="tip" class="lg-glass" role="tooltip" hidden></div>
+  <button type="button" id="sel-pill" class="lg-glass lg-button" hidden>${ICONS.translate}</button>
+  <div id="sel-pop" class="lg-glass" data-variant="regular" role="dialog" aria-label="ChatTranslate" hidden>
+    <div id="sel-head"><span id="sel-title"></span><div><button type="button" id="sel-copy">${ICONS.copy}</button><button type="button" id="sel-close">${ICONS.close}</button></div></div>
+    <div id="sel-body" aria-live="polite"></div>
+  </div>
   <div id="backdrop" class="backdrop" hidden>
     <div id="dialog" class="dialog lg-glass" data-variant="regular" role="dialog" aria-modal="true" aria-labelledby="dlg-title" lang="en" dir="ltr">
       <nav id="rail"><span id="rail-brand">${ICONS.brand}</span>${sectionsUI.map(k => action(k+'-open',k)).join('')}</nav>
@@ -688,6 +716,15 @@ SOFTWARE. */
           <label class="chk-row"><input id="review" type="checkbox"><span id="lbl-review"></span></label>
           <label class="chk-row"><input id="reply-en" type="checkbox"><span id="lbl-reply-en"></span></label>
           <label class="chk-row"><input id="block-sensitive" type="checkbox" checked><span id="lbl-block-sensitive"></span></label>
+          <h3 class="group-title" id="sec-thinking"></h3>
+          <small id="think-hint"></small>
+          <div class="field">
+            <div id="seg-think-mode" class="seg" role="radiogroup" aria-labelledby="sec-thinking">
+              <label><input type="radio" name="think" value="off"><span id="lbl-think-off"></span></label>
+              <label><input type="radio" name="think" value="click" checked><span id="lbl-think-click"></span></label>
+              <label><input type="radio" name="think" value="auto"><span id="lbl-think-auto"></span></label>
+            </div>
+          </div>
         </div>
         <div class="group" id="providers" hidden>
           <h3 id="sec-keys" class="group-title"></h3>
@@ -744,7 +781,7 @@ SOFTWARE. */
   const power = $('#power'), provider = $('#provider'), mode = $('#mode'), view = $('#show'), last = $('#last')
   const restore = $('#restore'), settingsBtn = $('#settings'), status = $('#status')
   const backdrop = $('#backdrop'), dialog = $('#dialog'), review = $('#review'), replyEn = $('#reply-en'), blockSensitive = $('#block-sensitive')
-  const segUiLang = $('#seg-ui-lang'), segChatLang = $('#seg-chat-lang'), customLang = $('#custom-lang')
+  const segUiLang = $('#seg-ui-lang'), segChatLang = $('#seg-chat-lang'), segThinkMode = $('#seg-think-mode'), customLang = $('#custom-lang')
   const rtlLangRe = /^(?:fa|persian|farsi|فارسی|ar|arabic|عربی|عربي|العربية|he|hebrew|עברית|ur|urdu|اردو|ps|pashto|ku|kurdish|ckb|sd|sindhi|yi|yiddish)(?=$|[\s-])/i
   const nonLatinLangRe = /^(?:zh|chinese|中文|ja|japanese|日本語|ko|korean|한국어|ru|russian|русский|uk|ukrainian|hi|hindi|th|thai|el|greek|bn|bengali|ta|tamil)(?=$|[\s-])/i
   const validLangRe = /^[A-Za-z0-9\u00C0-\u024F\u0400-\u04FF\u0600-\u06FF\u0590-\u05FF\u0900-\u097F\u3040-\u9FFF\uAC00-\uD7AF -]{2,32}$/
@@ -769,6 +806,26 @@ SOFTWARE. */
   }
   const selUiLang = setupSeg(segUiLang)
   const selChatLang = setupSeg(segChatLang, () => { customLang.value = '' })
+  let thinkMode = 'click'
+  const selThinkMode = setupSeg(segThinkMode, val => {
+    if (!['off', 'click', 'auto'].includes(val) || val === thinkMode) return
+    thinkMode = val
+    saveAppState()
+    for (const row of [...rows.values()]) {
+      if (row.kind !== 'thinking') continue
+      if (thinkMode === 'off') { forget(row); continue }
+      if (thinkMode === 'auto') {
+        row.visible = true
+        if (row.state === 'idle' || row.state === 'failed') { row.error = ''; row.state = 'queued' }
+      } else if (row.state === 'queued') {
+        row.state = 'idle'
+      }
+      updateButton(row)
+    }
+    refreshLayers()
+    render()
+    tick()
+  })
   customLang.addEventListener('input', () => {
     if (customLang.value.trim()) selChatLang.value = ''
   })
@@ -780,6 +837,7 @@ SOFTWARE. */
   const cliEdited = new Set()
   const customListEl = $('#custom-list'), cName = $('#c-name'), cUrl = $('#c-url'), cModel = $('#c-model'), cKey = $('#c-key'), cAdd = $('#c-add')
   const dlgSave = $('#dlg-save'), dlgTest = $('#dlg-test'), dlgClose = $('#dlg-close'), dlgMsg = $('#dlg-msg')
+  const selPill = $('#sel-pill'), selPop = $('#sel-pop'), selTitle = $('#sel-title'), selBody = $('#sel-body'), selCopy = $('#sel-copy'), selClose = $('#sel-close')
 
   const layers = new Map()
   const owned = new WeakSet()
@@ -842,7 +900,7 @@ SOFTWARE. */
   }
   tooltips(ui)
   tooltips(modalUi)
-  window.addEventListener('scroll', hideTip, {capture:true, passive:true, signal:events.signal})
+  window.addEventListener('scroll', () => { hideTip(); hideSelection() }, {capture:true, passive:true, signal:events.signal})
   const menus = []
   function setupDropdown(btn, itemsFn, initialVal, onSelect) {
     const menu = $('#' + btn.getAttribute('aria-controls'))
@@ -940,7 +998,13 @@ SOFTWARE. */
     rebuild()
   }
   document.addEventListener('pointerdown', e => {
-    if (!e.composedPath().includes(host) && !e.composedPath().includes(modalHost)) closeBar()
+    const path = e.composedPath()
+    if (!path.includes(host) && !path.includes(modalHost)) {
+      closeBar()
+      hideSelection()
+    } else if (!selPop.hidden && !path.includes(selPop) && !path.includes(selPill)) {
+      hideSelection()
+    }
   }, {capture: true, signal: events.signal})
   ui.addEventListener('pointerdown', e => {
     if (!e.target.closest?.('.dd,.dd-menu')) for (const close of menus) close()
@@ -1071,7 +1135,7 @@ SOFTWARE. */
   }
 
   function saveAppState() {
-    postStore({type: 'save', appState: {on, provider: provider.value, mode: mode.value, review: review.checked, replyEn: replyEn.checked, blockSensitive: blockSensitive.checked, uiLang, targetLang}})
+    postStore({type: 'save', appState: {on, provider: provider.value, mode: mode.value, review: review.checked, replyEn: replyEn.checked, blockSensitive: blockSensitive.checked, thinkMode, uiLang, targetLang}})
   }
 
   setupDropdown(provider, providerItems, t3 ? 'Codex' : 'Antigravity', () => {
@@ -1081,11 +1145,12 @@ SOFTWARE. */
   })
   setupDropdown(mode, modeItems, 'smart', () => {
     unfinished.clear()
-    choices.clear()
+    for (const id of [...choices.keys()]) if (!id.startsWith('thinking:')) choices.delete(id)
     showAll = mode.value === 'auto'
     saveAppState()
     saveView(thread)
     for (const r of rows.values()) {
+      if (r.kind === 'thinking') continue
       r.visible = showAll
       if (mode.value === 'manual' && r.state === 'queued') r.state = 'idle'
       else if (mode.value !== 'manual' && r.state === 'idle' && r.fresh) r.state = 'queued'
@@ -1136,6 +1201,8 @@ SOFTWARE. */
     if (typeof initial.appState.review === 'boolean') review.checked = initial.appState.review
     if (typeof initial.appState.replyEn === 'boolean') replyEn.checked = initial.appState.replyEn
     if (typeof initial.appState.blockSensitive === 'boolean') blockSensitive.checked = initial.appState.blockSensitive
+    if (['off', 'click', 'auto'].includes(initial.appState.thinkMode)) thinkMode = initial.appState.thinkMode
+    selThinkMode.value = thinkMode
     if (initial.appState.uiLang && initial.appState.uiLang in I18N) uiLang = initial.appState.uiLang
     const savedTarget = cleanLang(initial.appState.targetLang)
     if (savedTarget && savedTarget !== 'en') targetLang = savedTarget
@@ -1234,6 +1301,11 @@ SOFTWARE. */
     $('#lbl-review').textContent = tr('reviewDraft')
     $('#lbl-reply-en').textContent = tr('replyInEn')
     $('#lbl-block-sensitive').textContent = tr('blockSensitive')
+    $('#sec-thinking').textContent = tr('thinkLabel')
+    $('#think-hint').textContent = tr('thinkHint')
+    $('#lbl-think-off').textContent = tr('thinkOff')
+    $('#lbl-think-click').textContent = tr('thinkClick')
+    $('#lbl-think-auto').textContent = tr('thinkAuto')
     $('#sec-keys').textContent = tr('secKeys')
     $('#sec-cli').textContent = tr('secCli')
     $('#sec-custom').textContent = tr('secCustom')
@@ -1253,6 +1325,11 @@ SOFTWARE. */
     cAdd.ariaLabel = tr('addCustom')
     dlgSave.ariaLabel = tr('saveBtn')
     dlgTest.ariaLabel = tr('testBtn') + ' · ' + provider.value
+    selPill.ariaLabel = tr('selBtn')
+    selCopy.ariaLabel = tr('copyTr')
+    selClose.ariaLabel = tr('close')
+    selPop.lang = uiLang
+    selPop.dir = tr('dir')
     for (const r of rows.values()) updateButton(r)
   }
 
@@ -1652,6 +1729,7 @@ SOFTWARE. */
     for (const close of menus) close()
     if (!modalHost.isConnected) document.body?.append(modalHost)
     selUiLang.value = uiLang
+    selThinkMode.value = thinkMode
     if (['fa', 'zh', 'es'].includes(targetLang)) {
       selChatLang.value = targetLang
       customLang.value = ''
@@ -1937,7 +2015,7 @@ SOFTWARE. */
     if (sending) for (const close of menus) close()
     view.hidden = !on
     last.hidden = !on || mode.value !== 'manual'
-    const allRows = [...rows.values()]
+    const allRows = [...rows.values()].filter(r => r.kind !== 'thinking')
     view.disabled = !allRows.length
     const anyVisible = allRows.some(r => r.visible && (r.state === 'ready' || r.state === 'queued' || r.state === 'busy'))
     const showLabel = anyVisible ? tr('showOrigAll') : tr('showAll')
@@ -1967,8 +2045,151 @@ SOFTWARE. */
     rows.delete(row.node)
   }
 
+  let selTimer = null, selCopyTimer = null, selSeq = 0, selText = '', selRect = null, selResult = '', selOpener = null
+  function hideSelection(restoreFocus = false) {
+    if (selTimer) { clearTimeout(selTimer); selTimer = null }
+    if (selCopyTimer) { clearTimeout(selCopyTimer); selCopyTimer = null }
+    const wasOpen = !selPop.hidden
+    selPill.hidden = true
+    selPop.hidden = true
+    selText = ''
+    selRect = null
+    selSeq++
+    if (tipTarget && (selPop.contains(tipTarget) || tipTarget === selPill)) hideTip()
+    if (restoreFocus && wasOpen && selOpener?.isConnected && selOpener !== selPill) selOpener.focus({preventScroll:true})
+    selOpener = null
+  }
+  function getSelectionInfo() {
+    const sel = window.getSelection()
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return null
+    const a = sel.anchorNode, f = sel.focusNode
+    const elA = a?.nodeType === 1 ? a : a?.parentElement
+    const elF = f?.nodeType === 1 ? f : f?.parentElement
+    if (!elA || !elF) return null
+    const skip = 'input,textarea,[data-chat-fa],[data-chat-translate]'
+    if (host.contains(elA) || modalHost.contains(elA) || host.contains(elF) || modalHost.contains(elF)) return null
+    if (elA.isContentEditable || elF.isContentEditable) return null
+    if (activeBox?.querySelector(editor)?.contains(elA) || activeBox?.querySelector(editor)?.contains(elF)) return null
+    if (elA.closest(skip) || elF.closest(skip)) return null
+    const text = sel.toString().replace(/\r/g, '').replace(/⟦[PSEB]⟧/g, ' ').trim()
+    if (text.length < 2 || text.length > 4000 || isAlreadyTarget(text, targetLang)) return null
+    const rect = sel.getRangeAt(0).getBoundingClientRect()
+    if (!rect.width && !rect.height) return null
+    return {text, rect}
+  }
+  function placeSelectionBox(el, rect) {
+    const w = el.offsetWidth || 32, h = el.offsetHeight || 32
+    const x = Math.max(10, Math.min(innerWidth - w - 10, rect.right - w / 2))
+    const above = rect.top >= h + 14
+    const y = Math.max(10, Math.min(innerHeight - h - 10, above ? rect.top - h - 8 : rect.bottom + 8))
+    el.style.left = Math.round(x) + 'px'
+    el.style.top = Math.round(y) + 'px'
+  }
+  function scheduleSelectionPill() {
+    if (selTimer) { clearTimeout(selTimer); selTimer = null }
+    if (!on || !backdrop.hidden || !selPop.hidden) { selPill.hidden = true; return }
+    selTimer = setTimeout(() => {
+      selTimer = null
+      const info = getSelectionInfo()
+      if (!info || !on || !backdrop.hidden || !selPop.hidden) { selPill.hidden = true; return }
+      selText = info.text
+      selRect = info.rect
+      if (!modalHost.isConnected) document.body?.append(modalHost)
+      selPill.hidden = false
+      placeSelectionBox(selPill, info.rect)
+    }, 120)
+  }
+  async function translateSelection(info) {
+    const picked = info || getSelectionInfo() || (selText && selRect ? {text: selText, rect: selRect} : null)
+    if (!picked) return
+    const req = ++selSeq
+    const langNow = targetLang
+    const rtl = isRtlLang(langNow)
+    selOpener = document.activeElement
+    selPill.hidden = true
+    selResult = ''
+    selCopy.disabled = true
+    selCopy.innerHTML = ICONS.copy
+    selTitle.textContent = tr('translating')
+    selBody.lang = langNow
+    selBody.dataset.rtl = String(rtl)
+    selBody.dataset.err = 'false'
+    selBody.textContent = tr('translating')
+    if (!modalHost.isConnected) document.body?.append(modalHost)
+    selPop.hidden = false
+    placeSelectionBox(selPop, picked.rect)
+    if (info) selClose.focus({preventScroll:true})
+    try {
+      let value = cache.get(cacheKey(langNow, picked.text))
+      if (!value) {
+        const disk = await lookupDisk([picked.text])
+        if (req !== selSeq) return
+        if (disk[picked.text]) {
+          value = disk[picked.text]
+          remember(cacheKey(langNow, picked.text), value)
+        }
+      }
+      if (!value) {
+        value = await translate(langNow, picked.text)
+        if (req !== selSeq) return
+        remember(cacheKey(langNow, picked.text), value)
+      }
+      selResult = value
+      selTitle.textContent = 'ChatTranslate'
+      selCopy.disabled = false
+      setBidiText(selBody, value, rtl)
+      placeSelectionBox(selPop, picked.rect)
+    } catch (e) {
+      if (req !== selSeq) return
+      selTitle.textContent = 'ChatTranslate'
+      selBody.lang = uiLang
+      selBody.dataset.rtl = String(tr('dir') === 'rtl')
+      selBody.dataset.err = 'true'
+      selBody.textContent = reason(e)
+      placeSelectionBox(selPop, picked.rect)
+    }
+  }
+  selPill.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation() })
+  selPill.onclick = e => { e.stopPropagation(); translateSelection() }
+  selClose.onclick = () => hideSelection(true)
+  selCopy.onclick = async () => {
+    if (!selResult) return
+    try {
+      await navigator.clipboard.writeText(selResult)
+      selCopy.innerHTML = ICONS.save
+      selCopy.ariaLabel = tr('copied')
+      if (selCopyTimer) clearTimeout(selCopyTimer)
+      selCopyTimer = setTimeout(() => {
+        selCopyTimer = null
+        selCopy.innerHTML = ICONS.copy
+        selCopy.ariaLabel = tr('copyTr')
+      }, 1200)
+    } catch {}
+  }
+  document.addEventListener('mouseup', e => {
+    if (!e.composedPath().includes(modalHost) && !e.composedPath().includes(host)) scheduleSelectionPill()
+  }, {passive: true, signal: events.signal})
+  document.addEventListener('keyup', e => {
+    if (e.shiftKey && e.key.startsWith('Arrow')) scheduleSelectionPill()
+  }, {passive: true, signal: events.signal})
+  window.addEventListener('keydown', e => {
+    if (!backdrop.hidden) return
+    if (e.key === 'Escape' && (!selPop.hidden || !selPill.hidden)) {
+      e.preventDefault(); e.stopPropagation(); hideSelection(true); return
+    }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 't') {
+      if (!on) return
+      const info = getSelectionInfo()
+      if (!info) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      translateSelection(info)
+    }
+  }, {capture: true, signal: events.signal})
+
   function reset(keepView = false) {
     generation++
+    hideSelection()
     if (settleTimer) { clearTimeout(settleTimer); settleTimer = null }
     if (!sending && draft?.valid && draft.el.isConnected && read(draft.el) === draft.after) {
       const snapDraft = draft
@@ -2038,10 +2259,10 @@ SOFTWARE. */
     tick()
   }
   view.onclick = () => {
-    const allRows = [...rows.values()]
+    const allRows = [...rows.values()].filter(r => r.kind !== 'thinking')
     const revealing = !allRows.some(r => r.visible && (r.state === 'ready' || r.state === 'queued' || r.state === 'busy'))
     showAll = mode.value === 'smart' ? false : revealing
-    choices.clear()
+    for (const id of [...choices.keys()]) if (!id.startsWith('thinking:')) choices.delete(id)
     for (const r of allRows) {
       r.visible = revealing
       if (mode.value === 'smart') choices.set(r.id, revealing)
@@ -2058,24 +2279,159 @@ SOFTWARE. */
   }
 
   const agBody = '.text-base.leading-relaxed.select-text,.chat-markdown'
-  const agSkip = 'details,[data-testid=worked-for-collapsible],[data-testid=turn-cards-container],[data-chat-fa]'
+  const agSkip = 'details:not([open]),[data-testid=worked-for-collapsible],[data-chat-fa]'
+  const userSkip = '[data-message-role=user],[data-testid=user-message],[data-testid=user-input-step],[data-testid=composer-editor],[data-lexical-editor=true]'
+  const qaExplicitSel = '[data-testid="interaction-takeover-card"],[data-testid*="question"],[data-testid^="ask-"],[data-testid^="ask_"],[data-testid*="-ask-"],[data-testid*="_ask_"],[data-testid*="user-input"],[data-testid*="approval"]'
+  const qaCandidateSel = t3
+    ? '[data-slot="composer-banner-attachment"],' + qaExplicitSel
+    : qaExplicitSel + ',[data-testid="turn-cards-container"] > *'
+  const qaInteractiveSel = 'button,label,[role=radio],[role=option],[role=checkbox]'
+  const qaChromeTidSel = '[data-testid="ask-question-shortcut-badge"],[data-testid="ask-question-collapse-button"],[data-testid="ask-question-dismiss-button"],[data-testid="ask-question-writein-mic"],[data-testid="interaction-skip-button"],[data-testid="interaction-continue-button"]'
+  const qaActionRe = /^(?:send|submit|cancel|close|skip|continue|next|back|ok|yes|no|allow|deny|dismiss|copy|edit|retry|stop|approve|reject|expand|collapse|show|hide)$/i
+  const qaShortcutRe = /^(?:(?:ctrl|alt|shift|cmd|meta|⌘|⌥|⇧)\s*[+-]?\s*)+[\w\d]+$/i
+  const nodeMeta = new WeakMap()
+
+  function isUiActionText(txt) {
+    return qaActionRe.test(txt) || qaShortcutRe.test(txt)
+  }
+
+  function qaParts(node) {
+    const picked = []
+    const seen = new Set()
+    const skipSel = 'pre,code,kbd,samp,svg,picture,img,video,audio,canvas,iframe,input,textarea,select,[aria-hidden=true],.sr-only,[data-chat-fa],[data-chat-source],[data-chat-translate],' + qaChromeTidSel
+    const hasDirectText = el => [...el.childNodes].some(n => n.nodeType === 3 && /[a-zA-Z\u00C0-\u024F]/.test(n.data))
+    const add = (el, inControl = false) => {
+      if (!el || seen.has(el) || (!layers.has(el) && !el.getClientRects().length)) return
+      if (el.closest(skipSel)) return
+      const txt = (el.textContent || '').trim()
+      if (txt.length < 2 || !/[a-zA-Z\u00C0-\u024F]/.test(txt) || hasMarkerText(el)) return
+      if (inControl && isUiActionText(txt)) return
+      if (picked.some(p => p.contains(el) || el.contains(p))) return
+      seen.add(el)
+      picked.push(el)
+    }
+    for (const el of node.querySelectorAll('h1,h2,h3,h4,h5,h6,legend,[role=heading],p,li')) {
+      if (!el.closest(qaInteractiveSel)) add(el, false)
+    }
+    const ctrls = [...(node.matches(qaInteractiveSel) ? [node] : []), ...node.querySelectorAll(qaInteractiveSel)]
+    for (const ctrl of ctrls) {
+      if (ctrl.closest(skipSel)) continue
+      // Antigravity/T3 rich options frequently render prose blocks (<p>, <li>) inside <label> or <button>.
+      const proseInside = [...ctrl.querySelectorAll('p,li,h1,h2,h3,h4,h5,h6')].filter(c =>
+        !c.closest(skipSel) && !ctrl.contains(c.parentElement.closest('p,li,h1,h2,h3,h4,h5,h6')))
+      if (proseInside.length) { proseInside.forEach(p => add(p, true)); continue }
+      const leaves = [...ctrl.querySelectorAll('span,div')].filter(c =>
+        !c.closest(skipSel) && (c.textContent || '').trim().length >= 2 &&
+        (hasDirectText(c) || !c.querySelector(':is(span,div,p,button,label):not([data-chat-source]):not([data-chat-fa])')))
+      if (leaves.length) leaves.forEach(leaf => add(leaf, true))
+      else add(ctrl, true)
+    }
+    if (!picked.length && node.matches(qaExplicitSel)) {
+      for (const el of node.querySelectorAll('div,span')) {
+        if (!el.closest(skipSel) && (hasDirectText(el) || !el.querySelector(':is(div,p,h1,h2,h3,h4,button,label):not([data-chat-source]):not([data-chat-fa])'))) add(el, false)
+      }
+    }
+    return picked
+  }
+
+  function isQaCard(el) {
+    if (!el || (!rows.has(el) && !el.getClientRects().length) || host.contains(el) || modalHost.contains(el)) return false
+    if (el.closest(userSkip + ',[data-chat-fa],[data-chat-translate],details:not([open]),[data-testid=worked-for-collapsible],' + qaChromeTidSel)) return false
+    if (rows.has(el)) return true
+    const hasPrompt = !!el.querySelector('h1,h2,h3,h4,h5,h6,legend,[role=heading],p,.chat-markdown')
+    const hasChoice = [...(el.matches(qaInteractiveSel) ? [el] : []), ...el.querySelectorAll(qaInteractiveSel)].some(ctrl => {
+      if (ctrl.closest(qaChromeTidSel)) return false
+      const txt = (ctrl.textContent || '').trim()
+      return txt.length >= 2 && /[a-zA-Z\u00C0-\u024F]/.test(txt) && !isUiActionText(txt)
+    })
+    return el.matches(qaExplicitSel) ? (hasPrompt || hasChoice) : (hasPrompt && hasChoice)
+  }
+
+  const thinkExplicitSel = '[data-testid*="thought"],[data-testid*="thinking"],[data-testid*="reasoning"]'
+  const isThinkingEl = el => {
+    if (!el) return false
+    if (el.closest(thinkExplicitSel)) return true
+    if (t3) {
+      return !!(el.closest('[class*="group/live-work"]') ||
+        (el.closest('[class*="group/timeline-row"]') && el.closest('.text-secondary-label,[class*="line-clamp"],.truncate') && !el.closest(reply)))
+    }
+    return !!(el.closest('[data-testid="worked-for-collapsible"]') || (el.closest('details[open]') && el.closest(reply)))
+  }
 
   function messages() {
-    const scope = activeBox?.closest('[data-chat-column]') || document
+    const scope = activeBox?.closest('[data-chat-column]') || (!t3 && document.querySelector('[data-testid="conversation-view"]')) || document
     const nodes = []
+    const added = new Set()
+    const hasAddedAncestor = el => {
+      for (let p = el.parentElement; p && p !== scope; p = p.parentElement) if (added.has(p)) return true
+      return false
+    }
+    const push = (el, kind, compact = false) => {
+      if (!el || added.has(el) || hasAddedAncestor(el)) return
+      if (!rows.has(el) && !el.getClientRects().length) return
+      if (host.contains(el) || modalHost.contains(el)) return
+      added.add(el)
+      nodeMeta.set(el, {kind, compact})
+      nodes.push(el)
+    }
     for (const container of scope.querySelectorAll(reply)) {
-      if (!container.getClientRects().length) continue
+      if (!rows.has(container) && !container.getClientRects().length) continue
       const steps = t3 ? [] : [...container.querySelectorAll('[data-step-index]')]
       if (steps.length) {
         for (const step of steps) {
           for (const body of step.querySelectorAll('.text-base.leading-relaxed.select-text')) {
-            if (body.closest('[data-step-index]') === step && body.getClientRects().length && !body.closest(agSkip)) {
-              nodes.push(body)
+            if (body.closest('[data-step-index]') === step && (rows.has(body) || body.getClientRects().length) && !body.closest(agSkip)) {
+              push(body, 'reply')
             }
           }
         }
-      } else if (t3 || [...container.querySelectorAll(agBody)].some(b => b.getClientRects().length && !b.closest(agSkip))) {
-        nodes.push(container)
+      } else if (t3 || [...container.querySelectorAll(agBody)].some(b => (rows.has(b) || b.getClientRects().length) && !b.closest(agSkip))) {
+        push(container, 'reply')
+      }
+    }
+    // Interactive model Q&A, question, and approval cards (in chat column or attached above composer).
+    const qaRoots = new Set()
+    for (const el of scope.querySelectorAll(qaCandidateSel)) qaRoots.add(el)
+    const composerHost = activeBox?.closest('[data-slot="composer-shell"]') || activeBox?.parentElement
+    if (composerHost && composerHost !== scope) for (const el of composerHost.querySelectorAll(qaCandidateSel)) qaRoots.add(el)
+    if (activeBox) for (const el of activeBox.querySelectorAll(qaCandidateSel)) qaRoots.add(el)
+    for (const el of qaRoots) {
+      if (!isQaCard(el)) continue
+      if (el.closest(reply) && !el.closest('[data-testid="turn-cards-container"]') && !el.matches(qaExplicitSel)) continue
+      push(el, 'qa')
+    }
+    // Subagent outputs, delegated task summaries, expanded plan/artifact markdown, and optional thinking blocks.
+    if (t3) {
+      for (const md of scope.querySelectorAll('.chat-markdown')) {
+        if (added.has(md) || hasAddedAncestor(md)) continue
+        if (md.closest(reply + ',' + userSkip + ',details:not([open]),[data-chat-fa],[data-chat-translate]')) continue
+        if (md.parentElement?.closest('.chat-markdown')) continue
+        if (!rows.has(md) && (!md.getClientRects().length || (md.textContent || '').trim().length < 16)) continue
+        if (isThinkingEl(md)) {
+          if (thinkMode !== 'off') push(md, 'thinking')
+          continue
+        }
+        const compact = !!md.closest('.truncate') && !md.querySelector('p,li,h1,h2,h3,h4,h5,h6')
+        push(md, 'subagent', compact)
+      }
+    } else {
+      for (const el of scope.querySelectorAll('[data-testid*="subagent"],[data-testid="turn-cards-container"] > *,details[open] .chat-markdown,details[open] .text-base.leading-relaxed.select-text,[data-testid="overview-panel-host"] .chat-markdown')) {
+        if (added.has(el) || hasAddedAncestor(el)) continue
+        if (el.closest(userSkip + ',' + agSkip)) continue
+        if (!rows.has(el) && (!el.getClientRects().length || (el.textContent || '').trim().length < 20)) continue
+        if (isThinkingEl(el)) {
+          if (thinkMode !== 'off') push(el, 'thinking')
+          continue
+        }
+        push(el, 'subagent')
+      }
+      if (thinkMode !== 'off') {
+        for (const th of scope.querySelectorAll('[data-testid="worked-for-collapsible"],' + thinkExplicitSel)) {
+          if (added.has(th) || hasAddedAncestor(th)) continue
+          if (th.closest(userSkip + ',details:not([open]),[data-chat-fa],[data-chat-translate]')) continue
+          if (!rows.has(th) && (!th.getClientRects().length || (th.textContent || '').trim().length < 16)) continue
+          push(th, 'thinking')
+        }
       }
     }
     return nodes
@@ -2149,12 +2505,26 @@ SOFTWARE. */
   }
 
   function proseParts(node) {
+    const meta = nodeMeta.get(node)
+    if (meta?.kind === 'qa') return qaParts(node)
     const bodySel = t3 ? '.chat-markdown' : agBody
     const markdown = node.matches(bodySel) ? null : node.querySelector(bodySel)
-    return Array.from(node.querySelectorAll(prose)).filter(el =>
+    const skipInner = special + ',[data-chat-fa],details:not([open])' + (meta?.kind === 'thinking' ? '' : ',[data-testid=worked-for-collapsible]') + (meta?.kind === 'reply' ? ',[data-testid=turn-cards-container]' : '')
+    const blocked = el => { const hit = el.closest(skipInner); return !!hit && !hit.contains(node) }
+    const parts = Array.from(node.querySelectorAll(prose)).filter(el =>
       (!markdown || el.closest(bodySel)) && (layers.has(el) || el.getClientRects().length) &&
-      !el.closest(special + ',[data-chat-fa],details:not([open]),[data-testid=worked-for-collapsible],[data-testid=turn-cards-container]') &&
+      !blocked(el) &&
       !node.contains(el.parentElement.closest(prose)) && el.textContent.trim() && !hasMarkerText(el))
+    if (parts.length || (meta?.kind !== 'subagent' && meta?.kind !== 'thinking')) return parts
+    // Subagent rows and inline .chat-markdown spans sometimes render text directly without <p> children.
+    if (node.matches('.chat-markdown')) {
+      return node.textContent.trim() && !hasMarkerText(node) ? [node] : []
+    }
+    const leaves = Array.from(node.querySelectorAll('div,span')).filter(el =>
+      (layers.has(el) || el.getClientRects().length) && !blocked(el) && !el.closest('[data-chat-source]') &&
+      !el.querySelector(':is(div,p,li,h1,h2,h3,h4,button,input,svg):not([data-chat-source]):not([data-chat-fa])') &&
+      el.textContent.trim().length >= 8 && !hasMarkerText(el))
+    return leaves.length ? leaves : (node.textContent.trim() && !hasMarkerText(node) ? [node] : [])
   }
 
   function answer(node) {
@@ -2220,10 +2590,11 @@ SOFTWARE. */
     const chunks = value.split(/⟦[SEB]⟧/)
     const openPunct = /^[\s.,،؛:؟!)\]»"'。，；：！？]/
     const closePunct = /[\s(\[«"'（【]$/
+    const inlineForce = el.childElementCount > 0 || !!el.closest('button,label,a,[role=button],[role=radio],[role=option],[role=checkbox]')
     chunks.forEach((chunk, i) => {
       const nodes = runs[i]
       if (!nodes && !chunk.trim()) return
-      const inline = el.childElementCount > 0
+      const inline = inlineForce
       if (!chunk.trim()) {
         if (inline && nodes) items.push({layer: null, nodes, anchor: null})
         return
@@ -2283,7 +2654,9 @@ SOFTWARE. */
         el.dir = 'rtl'
         el.style.setProperty('direction', 'rtl', 'important')
         el.style.setProperty('unicode-bidi', 'isolate', 'important')
-        el.style.setProperty('text-align', 'right', 'important')
+        if (!el.closest('button,label,a,[role=button],[role=radio],[role=option],[role=checkbox]')) {
+          el.style.setProperty('text-align', 'right', 'important')
+        }
         el.style.letterSpacing = '0'
         el.style.lineHeight = /^H[1-6]$/.test(el.tagName) ? '1.4' : '1.75'
         for (const child of el.querySelectorAll('pre,code,kbd,samp,a,[data-mention],.katex,.mermaid,math,mjx-container')) {
@@ -2414,17 +2787,25 @@ SOFTWARE. */
     </style><button type="button" aria-pressed="false"></button>`
     tooltips(shadow)
     const button = shadow.querySelector('button')
+    const meta = nodeMeta.get(node)
+    const isQa = meta?.kind === 'qa'
+    const isThinking = meta?.kind === 'thinking'
+    const isCompact = !!meta?.compact
     const manual = !!(resume && saved.manual)
-    const defaultVisible = mode.value === 'smart' ? false : showAll
+    const defaultVisible = isThinking ? (thinkMode === 'auto') : isQa ? (mode.value !== 'manual') : mode.value === 'smart' ? false : showAll
+    const autoQueue = isThinking ? (thinkMode === 'auto') : (!isCompact && (isQa || fresh || resume) && mode.value !== 'manual')
     const row = {
-      node, id, key, text, button, control, fresh, manual,
+      node, id, key, text, button, control, fresh, manual, kind: meta?.kind || 'reply',
       changed: Date.now(),
       visible: choices.get(id) ?? defaultVisible,
-      state: manual || ((fresh || resume) && mode.value !== 'manual') ? 'queued' : 'idle',
+      state: manual || autoQueue ? 'queued' : 'idle',
     }
     rows.set(node, row)
     button.onclick = e => { e.stopPropagation(); toggle(row) }
-    node.append(control)
+    const outerBtn = node.closest('button')
+    if (outerBtn) outerBtn.after(control)
+    else if (node.tagName === 'SPAN' || node.getAttribute('role') === 'radiogroup') node.after(control)
+    else node.append(control)
     row.observer = new MutationObserver(records => {
       const external = records.some(rec => {
         if (rec.type === 'childList') {
@@ -2573,7 +2954,7 @@ SOFTWARE. */
     const queuedRows = [...rows.values()].filter(r =>
       r.state === 'queued' && r.node.isConnected &&
       !r.node.closest('[aria-busy=true],[data-streaming=true]') && !r.node.querySelector('[data-streaming=true]'))
-    const settleMs = r => (t3 && !r.final && !r.manual) ? 950 : 350
+    const settleMs = r => r.kind === 'qa' ? 200 : r.kind === 'thinking' ? 950 : (t3 && !r.final && !r.manual) ? 950 : 350
     const candidates = queuedRows.filter(r => r.manual || now - r.changed >= settleMs(r))
     if (!candidates.length) {
       if (queuedRows.length && !settleTimer) {
@@ -2635,7 +3016,7 @@ SOFTWARE. */
 
   last.onclick = () => {
     tick()
-    const row = rows.get(messages().filter(n => rows.has(n)).at(-1))
+    const row = rows.get(messages().filter(n => rows.has(n) && rows.get(n).kind !== 'thinking').at(-1))
     if (!row) { status.textContent = tr('noReply'); return }
     if (!row.visible || row.state !== 'ready') toggle(row)
   }
@@ -2933,6 +3314,10 @@ SOFTWARE. */
   const remembered = new Map()
   const pendingEmpty = new WeakSet()
   function nodeKey(node, message) {
+    const kind = nodeMeta.get(node)?.kind
+    if (kind === 'qa' || kind === 'subagent' || kind === 'thinking') {
+      return kind + ':' + hashText(message ? message.text.slice(0, 120) : (node.textContent || '').slice(0, 120))
+    }
     if (node.dataset.messageId) return node.dataset.messageId
     const step = node.closest('[data-step-index]')
     if (step) {
@@ -2955,23 +3340,24 @@ SOFTWARE. */
       return {node: n, prev}
     })
     // Pre-compute message for hash-keyed nodes so keys/anchor/lastSeenIdx hash the exact same prose as seenIds/tail.
-    const usedKeys = new Set()
+    const usedKeys = new Map()
     const keys = parsed.map(item => {
-      if (item.fast && !usedKeys.has(item.id)) {
-        usedKeys.add(item.id)
+      if (item.fast) {
+        usedKeys.set(item.id, (usedKeys.get(item.id) || 0) + 1)
         return item.id
       }
-      // A repeated fallback hash still owns its own DOM node and translation layer.
-      if (item.fast) { item.prev = item.fast; item.fast = null }
-      const needsHash = !item.node.dataset.messageId && !item.node.closest('[data-step-index]')
+      const kind = nodeMeta.get(item.node)?.kind
+      const needsHash = kind === 'qa' || kind === 'subagent' || kind === 'thinking' || (!item.node.dataset.messageId && !item.node.closest('[data-step-index]'))
       if (needsHash) item.preMsg = answer(item.node)
-      const k = nodeKey(item.node, item.preMsg || null)
-      usedKeys.add(k)
-      return k
+      const base = nodeKey(item.node, item.preMsg || null)
+      const seenCount = usedKeys.get(base) || 0
+      usedKeys.set(base, seenCount + 1)
+      return seenCount && (kind === 'qa' || kind === 'subagent' || kind === 'thinking') ? `${base}#${seenCount}` : base
     })
     const anchor = keys.indexOf(tail)
     const lastSeenIdx = keys.findLastIndex(k => seenIds.has(k))
     const refAnchor = Math.max(anchor, lastSeenIdx)
+    const lastReplyIdx = parsed.findLastIndex(it => (nodeMeta.get(it.node)?.kind || 'reply') === 'reply')
     const hadNoSeen = seenIds.size === 0
     let dirty = false, sawNew = false, lastRenderedId = null, renderedCount = 0
     for (const row of rows.values()) {
@@ -2979,7 +3365,8 @@ SOFTWARE. */
     }
     parsed.forEach((item, i) => {
       const {node, fast, prev} = item
-      if (fast) { lastRenderedId = item.id; renderedCount++; return }
+      const isReply = (nodeMeta.get(node)?.kind || 'reply') === 'reply'
+      if (fast) { if (isReply) lastRenderedId = item.id; renderedCount++; return }
       if (prev) prev.changedDOM = false
       for (const control of node.querySelectorAll('[data-chat-translate]')) {
         if (control !== prev?.control) control.remove()
@@ -2990,8 +3377,17 @@ SOFTWARE. */
       for (const wrap of node.querySelectorAll('[data-chat-source]')) {
         if (!owned.has(wrap)) wrap.replaceWith(...wrap.childNodes)
       }
+      if (!layers.has(node) && node.matches('[data-chat-display],[data-chat-dir]')) restoreEnglish(node)
       for (const el of node.querySelectorAll('[data-chat-display],[data-chat-dir]')) {
         if (!layers.has(el)) restoreEnglish(el)
+      }
+      const siblingHost = node.closest('button') || ((node.tagName === 'SPAN' || node.getAttribute('role') === 'radiogroup') ? node : null)
+      if (siblingHost) {
+        for (let sib = siblingHost.nextElementSibling; sib && sib.matches('[data-chat-translate],[data-chat-fa]'); ) {
+          const next = sib.nextElementSibling
+          if (sib !== prev?.control && !owned.has(sib)) sib.remove()
+          sib = next
+        }
       }
       syncContainers(node)
       const message = item.preMsg !== undefined ? item.preMsg : answer(node)
@@ -2999,7 +3395,7 @@ SOFTWARE. */
       keys[i] = id
       if (prev && message && prev.text === message.text && prev.id === id && prev.control.isConnected &&
           (prev.state !== 'ready' || message.blocks.every(b => layers.get(b.el)?.html === b.el.innerHTML))) {
-        lastRenderedId = id
+        if (isReply) lastRenderedId = id
         renderedCount++
         if (prev.visible && prev.state === 'ready') dirty = true
         return
@@ -3009,9 +3405,9 @@ SOFTWARE. */
         if (!proseParts(node).length) { pendingEmpty.add(node); return }
         // Already in target language (e.g. Persian): never treat as empty streaming placeholder, and keep seenIds/tail accurate.
         pendingEmpty.delete(node)
-        lastRenderedId = id
+        if (isReply) lastRenderedId = id
         renderedCount++
-        if ((!knownThread && baseline) || (refAnchor >= 0 && i >= refAnchor) || seenIds.size === 0) {
+        if (isReply && ((!knownThread && baseline) || (refAnchor >= 0 && i >= refAnchor) || seenIds.size === 0)) {
           if (seenIds.has(id)) seenIds.delete(id)
           else sawNew = true
           seenIds.add(id)
@@ -3020,19 +3416,19 @@ SOFTWARE. */
       }
       const wasEmpty = pendingEmpty.has(node)
       pendingEmpty.delete(node)
-      lastRenderedId = id
+      if (isReply) lastRenderedId = id
       renderedCount++
       const old = remembered.get(id)
-      const unseenOnKnown = baseline && knownThread && (refAnchor >= 0 ? i > refAnchor : hadNoSeen) && !seenIds.has(id)
+      const unseenOnKnown = isReply && baseline && knownThread && (refAnchor >= 0 ? i > refAnchor : hadNoSeen) && !seenIds.has(id)
       const fresh = unseenOnKnown || (!baseline && (wasEmpty || !!prev || (old ? old !== message.text :
-        (refAnchor >= 0 ? i > refAnchor : hadNoSeen))))
+        (isReply ? (refAnchor >= 0 ? i > refAnchor : hadNoSeen) : true))))
       const row = addRow(message, fresh, id)
-      row.final = t3 ? node.classList.contains('pb-4') : i === nodes.length - 1
+      row.final = isReply ? (t3 ? node.classList.contains('pb-4') : i === lastReplyIdx) : true
       if (unseenOnKnown && (row.final || i < nodes.length - 1)) row.changed = 0
       if (remembered.size >= 300) remembered.delete(remembered.keys().next().value)
       remembered.set(id, message.text)
       // Only record/refresh IDs at or below refAnchor (or fresh / first-time baseline) so old history never evicts newest IDs.
-      if (fresh || (!knownThread && baseline) || (refAnchor >= 0 && i >= refAnchor) || seenIds.size === 0) {
+      if (isReply && (fresh || (!knownThread && baseline) || (refAnchor >= 0 && i >= refAnchor) || seenIds.size === 0)) {
         if (seenIds.has(id)) seenIds.delete(id)
         else sawNew = true
         seenIds.add(id)
@@ -3085,7 +3481,7 @@ SOFTWARE. */
     }
   }
   const sizeObserver = new ResizeObserver(positionBar)
-  window.addEventListener('resize', positionBar, {signal:events.signal})
+  window.addEventListener('resize', () => { positionBar(); hideSelection() }, {signal:events.signal})
   let firstRun = initial?.appState === null
   function tick() {
     if (events.signal.aborted) return
