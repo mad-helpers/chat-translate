@@ -50,6 +50,7 @@
       customLangPh: 'Or type any language (e.g. Arabic, French, Japanese, German)',
       secBehavior: 'Sending', reviewDraft: 'Review translated draft before sending',
       replyInEn: 'Ask assistant to reply in English',
+      blockSensitive: 'Block sensitive text and unclosed code fences',
       secKeys: 'API Providers (Encrypted locally)',
       keySaved: 'Saved ••••••••', keyPlaceholder: 'Enter API key', clearKey: 'Clear',
       modelLabel: 'Model', secCli: 'Local CLI Models',
@@ -103,6 +104,7 @@
       customLangPh: '或输入任意语言（如 Japanese、French、Arabic、German）',
       secBehavior: '发送行为', reviewDraft: '发送前先检查英文草稿',
       replyInEn: '要求助手用英语回复',
+      blockSensitive: '拦截敏感文本和未闭合代码块',
       secKeys: 'API 服务商（本地加密保存）',
       keySaved: '已保存 ••••••••', keyPlaceholder: '输入 API 密钥', clearKey: '清除',
       modelLabel: '模型', secCli: '本地 CLI 模型',
@@ -156,6 +158,7 @@
       customLangPh: 'یا هر زبان دلخواهی بنویس (مثلاً Arabic، French، Japanese، German)',
       secBehavior: 'ارسال پیام', reviewDraft: 'بررسی پیش‌نویس انگلیسی قبل از ارسال',
       replyInEn: 'درخواست پاسخ انگلیسی از دستیار',
+      blockSensitive: 'مسدود کردن متن حساس و بلوک کد بسته‌نشده',
       secKeys: 'سرویس‌های API (ذخیرهٔ رمزگذاری‌شده روی سیستم)',
       keySaved: 'ذخیره شده ••••••••', keyPlaceholder: 'کلید API را وارد کن', clearKey: 'حذف کلید',
       modelLabel: 'مدل', secCli: 'مدل‌های CLI محلی',
@@ -209,6 +212,7 @@
       customLangPh: 'O escribe cualquier idioma (ej. French, German, Japanese, Arabic)',
       secBehavior: 'Envío', reviewDraft: 'Revisar borrador en inglés antes de enviar',
       replyInEn: 'Pedir al asistente que responda en inglés',
+      blockSensitive: 'Bloquear texto sensible y bloques de código sin cerrar',
       secKeys: 'Proveedores API (cifrado local)',
       keySaved: 'Guardada ••••••••', keyPlaceholder: 'Introduce la clave API', clearKey: 'Borrar',
       modelLabel: 'Modelo', secCli: 'Modelos CLI locales',
@@ -504,6 +508,7 @@
           </div>
           <label class="chk-row"><input id="review" type="checkbox"><span id="lbl-review"></span></label>
           <label class="chk-row"><input id="reply-en" type="checkbox"><span id="lbl-reply-en"></span></label>
+          <label class="chk-row"><input id="block-sensitive" type="checkbox" checked><span id="lbl-block-sensitive"></span></label>
         </div>
         <div class="group">
           <h3 id="sec-keys" class="group-title"></h3>
@@ -566,7 +571,7 @@
   const bar = $('section.bar'), collapse = $('#collapse'), miniBusy = $('#mini-busy')
   const power = $('#power'), provider = $('#provider'), mode = $('#mode'), view = $('#show'), last = $('#last')
   const restore = $('#restore'), settingsBtn = $('#settings'), status = $('#status')
-  const backdrop = $('#backdrop'), dialog = $('#dialog'), review = $('#review'), replyEn = $('#reply-en')
+  const backdrop = $('#backdrop'), dialog = $('#dialog'), review = $('#review'), replyEn = $('#reply-en'), blockSensitive = $('#block-sensitive')
   const segUiLang = $('#seg-ui-lang'), segChatLang = $('#seg-chat-lang'), customLang = $('#custom-lang')
   const rtlLangRe = /^(?:fa|persian|farsi|فارسی|ar|arabic|عربی|عربي|العربية|he|hebrew|עברית|ur|urdu|اردو|ps|pashto|ku|kurdish|ckb|sd|sindhi|yi|yiddish)(?=$|[\s-])/i
   const nonLatinLangRe = /^(?:zh|chinese|中文|ja|japanese|日本語|ko|korean|한국어|ru|russian|русский|uk|ukrainian|hi|hindi|th|thai|el|greek|bn|bengali|ta|tamil)(?=$|[\s-])/i
@@ -831,7 +836,7 @@
   }
 
   function saveAppState() {
-    postStore({type: 'save', appState: {on, provider: provider.value, mode: mode.value, review: review.checked, replyEn: replyEn.checked, collapsed, uiLang, targetLang}})
+    postStore({type: 'save', appState: {on, provider: provider.value, mode: mode.value, review: review.checked, replyEn: replyEn.checked, blockSensitive: blockSensitive.checked, collapsed, uiLang, targetLang}})
   }
 
   setupDropdown(provider, providerItems, t3 ? 'Codex' : 'Antigravity', () => {
@@ -895,6 +900,7 @@
     if (['smart', 'auto', 'manual'].includes(initial.appState.mode)) mode.value = initial.appState.mode
     if (typeof initial.appState.review === 'boolean') review.checked = initial.appState.review
     if (typeof initial.appState.replyEn === 'boolean') replyEn.checked = initial.appState.replyEn
+    if (typeof initial.appState.blockSensitive === 'boolean') blockSensitive.checked = initial.appState.blockSensitive
     if (typeof initial.appState.collapsed === 'boolean') collapsed = initial.appState.collapsed
     if (initial.appState.uiLang && initial.appState.uiLang in I18N) uiLang = initial.appState.uiLang
     const savedTarget = cleanLang(initial.appState.targetLang)
@@ -977,6 +983,7 @@
     customLang.placeholder = tr('customLangPh')
     $('#lbl-review').textContent = tr('reviewDraft')
     $('#lbl-reply-en').textContent = tr('replyInEn')
+    $('#lbl-block-sensitive').textContent = tr('blockSensitive')
     $('#sec-keys').textContent = tr('secKeys')
     $('#sec-cli').textContent = tr('secCli')
     $('#sec-custom').textContent = tr('secCustom')
@@ -1424,6 +1431,7 @@
   }
   review.onchange = () => { saveAppState(); render() }
   replyEn.onchange = () => { saveAppState(); render() }
+  blockSensitive.onchange = () => { saveAppState(); render() }
   collapse.onclick = () => {
     collapsed = !collapsed
     if (collapsed) for (const close of menus) close()

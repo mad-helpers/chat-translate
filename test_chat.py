@@ -535,6 +535,25 @@ class Chat(unittest.TestCase):
             self.assertEqual(bridge.translate_cached("Antigravity", "fa", batch_src), out)
             self.assertEqual(cli.call_count, 2)
 
+            # Optional disable of sensitive-text / unclosed-fence filter (on by default), while keeping ZXQ and slash-command guards.
+            with self.assertRaisesRegex(ValueError, "sensitive"):
+                bridge.translate_cached("Antigravity", "en", "بررسی کن token: abcdef")
+            with self.assertRaisesRegex(ValueError, "sensitive"):
+                bridge.translate_cached("Antigravity", "en", "بررسی کن ```code")
+            cli.side_effect = [("Check token: abcdef", usage), ("Check ```code", usage), ("/exec rm", usage)]
+            self.assertEqual(
+                bridge.translate_cached("Antigravity", "en", "بررسی کن token: abcdef", block_sensitive=False),
+                "Check token: abcdef",
+            )
+            self.assertEqual(
+                bridge.translate_cached("Antigravity", "en", "بررسی کن ```code", block_sensitive=False),
+                "Check ```code",
+            )
+            with self.assertRaisesRegex(ValueError, "sensitive"):
+                bridge.translate_cached("Antigravity", "en", "بررسی کن ZXQ1QXZ", block_sensitive=False)
+            with self.assertRaisesRegex(ValueError, "sensitive"):
+                bridge.translate_cached("Antigravity", "en", "بررسی کن دستور", block_sensitive=False)
+
     def test_translation_spend(self):
         store = bridge.Store(tr_mod.PRIVATE / 'usage.db')
         self.addCleanup(store.close)
@@ -1793,6 +1812,10 @@ class Chat(unittest.TestCase):
                     self.assertTrue(page.evaluate('objects.every(n=>n.isConnected)'))
                     # Optional draft review + opt-in "Ask assistant to reply in English" checkboxes inside Settings popup.
                     page.locator('#settings').click()
+                    self.assertTrue(page.locator('#block-sensitive').is_checked())
+                    page.locator('#block-sensitive').uncheck()
+                    self.assertFalse(page.locator('#block-sensitive').is_checked())
+                    page.locator('#block-sensitive').check()
                     page.locator('#review').check()
                     page.locator('#reply-en').check()
                     page.locator('#dlg-close').click()

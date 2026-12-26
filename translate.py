@@ -836,7 +836,7 @@ def _build_prompt(lang, body, strict=False):
     )
 
 
-def _validate_result(result, body, lang, saved, orig_text):
+def _validate_result(result, body, lang, saved, orig_text, block_sensitive: bool = True):
     result = result.strip()
     fence = FENCE.match(result)
     if fence and not body.startswith("```"):
@@ -868,7 +868,7 @@ def _validate_result(result, body, lang, saved, orig_text):
         raise ValueError("language")
     if lang == "es" and not re.search("[a-zA-Záéíóúüñ]", plain):
         raise ValueError("language")
-    if SECRET.search(result) or (result.startswith(("/", "@")) and not body.startswith(("/", "@"))):
+    if (block_sensitive and SECRET.search(result)) or (result.startswith(("/", "@")) and not body.startswith(("/", "@"))):
         raise ValueError("sensitive")
     if lang == "fa":
         result = result.translate(str.maketrans("يك", "یک"))
@@ -878,7 +878,7 @@ def _validate_result(result, body, lang, saved, orig_text):
     return restored
 
 
-def _salvage_batch(result, body, lang, saved, orig_parts):
+def _salvage_batch(result, body, lang, saved, orig_parts, block_sensitive: bool = True):
     """When one block in a multi-block batch drops a placeholder, keep every block that passes full validation."""
     sep_tokens = [f"ZXQ{i + 1}QXZ" for i, s in enumerate(saved) if s == "⟦P⟧"]
     if len(sep_tokens) != len(orig_parts) - 1 or not sep_tokens:
@@ -908,19 +908,19 @@ def _salvage_batch(result, body, lang, saved, orig_parts):
     good = []
     for orig, b_chunk, o_chunk in zip(orig_parts, body_chunks, out_chunks):
         try:
-            restored = _validate_result(o_chunk, b_chunk, lang, saved, orig)
+            restored = _validate_result(o_chunk, b_chunk, lang, saved, orig, block_sensitive=block_sensitive)
             good.append((orig, restored.strip()))
         except ValueError:
             pass
     return good
 
 
-def translate_meta(provider, lang, text, retries: int = 2, on_rejected=None, on_partial=None):
+def translate_meta(provider, lang, text, retries: int = 2, on_rejected=None, on_partial=None, block_sensitive: bool = True):
     lang = sanitize_lang(lang)
     if not isinstance(text, str) or not 0 < len(text) <= 10000:
         raise ValueError("size")
     kind, _, _, _ = resolve_provider(provider)
-    if SECRET.search(text) or TOKEN.search(text) or text.count(chr(96) * 3) % 2 or text.count("~~~") % 2:
+    if TOKEN.search(text) or (block_sensitive and (SECRET.search(text) or text.count(chr(96) * 3) % 2 or text.count("~~~") % 2)):
         raise ValueError("sensitive")
     # A rich draft can contain previously translated English paragraphs plus a new question.
     sep = "\n⟦P⟧\n"
@@ -931,7 +931,8 @@ def translate_meta(provider, lang, text, retries: int = 2, on_rejected=None, on_
                   or any(ch.isalpha() and not ch.isascii() for ch in part)]
         if 0 < len(needed) < len(parts):
             source = sep.join(parts[i] for i in needed)
-            translated, usage = translate_meta(provider, lang, source, retries, on_rejected)
+            translated, usage = translate_meta(provider, lang, source, retries, on_rejected,
+                                               block_sensitive=block_sensitive)
             for i, value in zip(needed, translated.split("⟦P⟧"), strict=True):
                 parts[i] = value.strip()
             return sep.join(parts), dict(usage, chars_in=len(source), chars_out=len(translated))
@@ -962,10 +963,10 @@ def translate_meta(provider, lang, text, retries: int = 2, on_rejected=None, on_
             raw = api(provider, prompt) if is_api else cli(provider, prompt, lane=lang)
             text_out, usage = raw if isinstance(raw, tuple) else (raw, {})
             try:
-                restored = _validate_result(text_out, body, lang, saved, text)
+                restored = _validate_result(text_out, body, lang, saved, text, block_sensitive=block_sensitive)
             except ValueError as err:
                 if on_partial and lang != "en" and sep in text and str(err) in ("tokens", "language"):
-                    good = _salvage_batch(text_out, body, lang, saved, text.split(sep))
+                    good = _salvage_batch(text_out, body, lang, saved, text.split(sep), block_sensitive=block_sensitive)
                     if good:
                         on_partial(good, usage, len(text), len(text_out))
                         raise ValueError("partial")

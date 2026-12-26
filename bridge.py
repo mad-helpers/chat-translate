@@ -582,7 +582,7 @@ def _valid_fa_pair(src: str, dst: str) -> bool:
     return _valid_pair(src, dst, "fa")
 
 
-def _translate_measured(provider, lang, body, retries=2, on_partial=None):
+def _translate_measured(provider, lang, body, retries=2, on_partial=None, block_sensitive: bool = True):
     store = get_store()
 
     lane = "prompt" if lang == "en" else "reply"
@@ -592,7 +592,8 @@ def _translate_measured(provider, lang, body, retries=2, on_partial=None):
 
     try:
         translated, usage = translate_meta(provider, lang, body, retries=retries,
-                                           on_rejected=record_rejection, on_partial=on_partial)
+                                           on_rejected=record_rejection, on_partial=on_partial,
+                                           block_sensitive=block_sensitive)
     except Exception as err:
         if provider == "Antigravity" and str(err) != "partial":
             store.exclude_interval()
@@ -603,7 +604,8 @@ def _translate_measured(provider, lang, body, retries=2, on_partial=None):
     return translated
 
 
-def _translate_reply_batch(provider: str, lang: str, missing: list[str], cancel: threading.Event | None = None) -> list[str]:
+def _translate_reply_batch(provider: str, lang: str, missing: list[str], cancel: threading.Event | None = None,
+                           block_sensitive: bool = True) -> list[str]:
     """Keep good blocks and bound recovery across the whole batch, including failed child calls."""
     remaining = 4
 
@@ -627,6 +629,7 @@ def _translate_reply_batch(provider: str, lang: str, missing: list[str], cancel:
             translated = _translate_measured(
                 provider, lang, "\n⟦P⟧\n".join(parts), 2 if len(missing) == 1 else 1,
                 on_partial=keep_partial if len(parts) > 1 else None,
+                block_sensitive=block_sensitive,
             )
             values = [v.strip() for v in translated.split("⟦P⟧")]
             if len(values) != len(parts):
@@ -658,7 +661,8 @@ def _translate_reply_batch(provider: str, lang: str, missing: list[str], cancel:
     return run(missing)
 
 
-def translate_cached(provider: str, lang: str, body: str, cancel: threading.Event | None = None) -> str:
+def translate_cached(provider: str, lang: str, body: str, cancel: threading.Event | None = None,
+                     block_sensitive: bool = True) -> str:
     lang = sanitize_lang(lang)
     st = get_store()
     if lang != "en":
@@ -671,7 +675,7 @@ def translate_cached(provider: str, lang: str, body: str, cancel: threading.Even
         cached.update(passthrough)
         missing = list(dict.fromkeys(p for p in parts if p not in cached))
         if missing:
-            cached.update(zip(missing, _translate_reply_batch(provider, lang, missing, cancel)))
+            cached.update(zip(missing, _translate_reply_batch(provider, lang, missing, cancel, block_sensitive=block_sensitive)))
         return "\n⟦P⟧\n".join(cached[p] for p in parts)
 
     # Both windows can submit the same draft before the first result reaches SQLite.
@@ -684,12 +688,12 @@ def translate_cached(provider: str, lang: str, body: str, cancel: threading.Even
             return hit
         if cancel is not None and cancel.is_set():
             raise ValueError("timeout")
-        translated = _translate_measured(provider, lang, body)
+        translated = _translate_measured(provider, lang, body, block_sensitive=block_sensitive)
         st.put_pairs(lang, [(body, translated)], provider)
         return translated
 
 
-async def _pretranslate_messages(messages, entry, provider, lang, cancel, can_run):
+async def _pretranslate_messages(messages, entry, provider, lang, cancel, can_run, block_sensitive: bool = True):
     """Batch one watched conversation at a time and retry failures once after a cooldown."""
     retry = entry.setdefault("retry", {})
     now = time.time()
@@ -716,7 +720,8 @@ async def _pretranslate_messages(messages, entry, provider, lang, cancel, can_ru
             async with background, limits:
                 if cancel.is_set() or not can_run():
                     return seeded
-                result = await asyncio.to_thread(translate_cached, provider, lang, "\n⟦P⟧\n".join(batch), cancel)
+                result = await asyncio.to_thread(translate_cached, provider, lang, "\n⟦P⟧\n".join(batch), cancel,
+                                                 block_sensitive=block_sensitive)
             seeded.extend(zip(batch, (v.strip() for v in result.split("⟦P⟧")), strict=True))
         except Exception as err:
             log_err("bg_pretranslate", err)
@@ -841,7 +846,10 @@ async def serve(url, app):
                 else:
                     async with background if clean_lang != "en" else nullcontext():
                         async with limits:
-                            value = await asyncio.to_thread(translate_cached, provider, clean_lang, body, cancel_ev)
+                            value = await asyncio.to_thread(
+                                translate_cached, provider, clean_lang, body, cancel_ev,
+                                block_sensitive=bool(app_st.get("blockSensitive", True)),
+                            )
                 reply = [task_id, value, ""]
             except requests.HTTPError as error:
                 log_err("http", error)
@@ -989,7 +997,10 @@ async def serve(url, app):
                                 and app_st.get("provider", provider) == provider
                                 and sanitize_lang(app_st.get("targetLang") or "fa") == target_lang)
 
-                    seeded = await _pretranslate_messages(msgs, entry, provider, target_lang, cancel_ev, can_run)
+                    seeded = await _pretranslate_messages(
+                        msgs, entry, provider, target_lang, cancel_ev, can_run,
+                        block_sensitive=bool(app_st.get("blockSensitive", True)),
+                    )
                     if seeded and not cancel_ev.is_set():
                         await send(
                             "Runtime.evaluate",
