@@ -2429,13 +2429,27 @@ class Chat(unittest.TestCase):
             page.locator('#dd-menu-mode [data-value="auto"]').click()
             page.wait_for_timeout(1200)
             self.assertEqual(page.evaluate("window.calls"), [])
+            # Expanding a T3 Code reasoning row (data-v2-item-type="reasoning") after baseline must NOT auto-translate when thinkMode is 'click'.
+            page.evaluate("""() => {
+              const row = document.createElement('div');
+              row.className = 'group/timeline-row';
+              row.dataset.workEntryId = 'work-reasoning-1';
+              row.dataset.v2ItemType = 'reasoning';
+              row.innerHTML = '<p><span>Thought</span></p><div id="t3-expanded-thought" class="chat-markdown text-foreground"><p>Expanded reasoning body should stay English until clicked.</p></div>';
+              document.querySelector('[data-chat-column]').insertBefore(row, document.querySelector('form'));
+            }""")
+            page.wait_for_timeout(1200)
+            self.assertEqual(page.evaluate("window.calls"), [])
+            self.assertEqual(page.locator('#t3-expanded-thought [data-chat-fa]').count(), 0)
             # Translate button is placed outside the outer <button class="group/live-work"> (never nested inside a button).
             btn = page.locator('button.group\\/live-work + [data-chat-translate] button')
             btn.wait_for(timeout=2000)
-            # Click-to-translate translates the thinking block on demand.
+            # Click-to-translate translates both collapsed and expanded thinking blocks on demand.
             btn.click()
             page.wait_for_function("() => document.querySelector('button.group\\\\/live-work [data-chat-fa]')", timeout=3000)
-            self.assertEqual(len(page.evaluate("window.calls")), 1)
+            page.locator('#t3-expanded-thought [data-chat-translate] button').click()
+            page.wait_for_function("() => document.querySelector('#t3-expanded-thought [data-chat-fa]')", timeout=3000)
+            self.assertEqual(len(page.evaluate("window.calls")), 2)
             # Switching thinkMode to 'off' in Settings removes thinking controls and restores original English immediately.
             tool(page, 'settings').click()
             self.assertTrue(page.locator('#seg-think-mode input[value="click"]').is_checked())
@@ -2458,6 +2472,67 @@ class Chat(unittest.TestCase):
             }""")
             page.wait_for_function("() => window.calls.some(c => c.includes('Second live thought'))", timeout=4000)
             self.assertEqual(page.evaluate("window.saved.at(-1)"), 'auto')
+            page.close()
+
+            # Antigravity: opening "Worked for ..." mounts a sibling div inside .relative; must stay English in 'click' mode while real sibling reply still translates.
+            ag = browser.new_page(viewport={"width": 1000, "height": 700})
+            ag.set_content("""<div data-testid="conversation-view">
+              <div data-testid="agent-response">
+                <div>
+                  <div class="relative" id="ag-wf-1">
+                    <button type="button" data-testid="worked-for-collapsible">Worked for 15m 20s</button>
+                  </div>
+                  <div class="relative" id="ag-wf-2">
+                    <div class="flex min-w-0 items-center">
+                      <button type="button" data-testid="worked-for-collapsible">Worked for 17m</button>
+                      <button type="button" data-testid="step-plan-chip">Plan</button>
+                    </div>
+                  </div>
+                  <div class="px-2 py-1" id="ag-real-reply" data-step-index="999">
+                    <div class="text-base leading-relaxed select-text"><p>Final assistant reply outside worked-for must still translate.</p></div>
+                  </div>
+                </div>
+              </div>
+              <div data-testid="agent-input-box"><div data-lexical-editor="true" aria-label="Message input" contenteditable="true"></div></div>
+            </div>""")
+            ag.evaluate("""() => {
+              window.calls = [];
+              window.chatStore = raw => { const m = JSON.parse(raw); if (m.type === 'lookup') chatStoreResult([m.id, {}]); };
+              window.translateText = raw => {
+                const [id, prov, dir, body] = JSON.parse(raw);
+                window.calls.push(body);
+                setTimeout(() => chatResult(id, 'ترجمه: ' + body, ''), 10);
+              };
+            }""")
+            ag.evaluate('models=>(' + script + ')("Antigravity",models,{appState:{on:true,provider:"Antigravity",mode:"auto",targetLang:"fa"}})', MODELS)
+            ag.wait_for_timeout(1600)  # allow 900ms baseline settle + next 600ms tick to clear baseline
+            # Dynamically expand both Worked-for containers (direct button sibling + header-wrapper sibling) AND a new real reply.
+            ag.evaluate("""() => {
+              const ex1 = document.createElement('div');
+              ex1.className = 'overflow-y-auto';
+              ex1.innerHTML = '<div data-step-index="949"><div id="ag-thought-1" class="text-base leading-relaxed select-text"><p>Expanded Antigravity thought body one should not auto translate.</p></div></div>';
+              document.getElementById('ag-wf-1').appendChild(ex1);
+              const ex2 = document.createElement('div');
+              ex2.className = 'overflow-y-auto';
+              ex2.innerHTML = '<div data-step-index="950"><div id="ag-thought-2" class="text-base leading-relaxed select-text"><p>Expanded plan-chip thought body two should not auto translate.</p></div></div>';
+              document.getElementById('ag-wf-2').appendChild(ex2);
+              const r2 = document.createElement('div');
+              r2.className = 'px-2 py-1';
+              r2.dataset.stepIndex = '1000';
+              r2.innerHTML = '<div id="ag-reply-new" class="text-base leading-relaxed select-text"><p>Fresh real assistant reply after worked-for should auto translate.</p></div>';
+              document.getElementById('ag-real-reply').after(r2);
+            }""")
+            ag.wait_for_function("() => document.querySelector('#ag-reply-new [data-chat-fa]')", timeout=4000)
+            ag.wait_for_timeout(1200)
+            calls = ag.evaluate("window.calls")
+            self.assertTrue(any("Fresh real assistant reply" in c for c in calls))
+            self.assertFalse(any("Expanded Antigravity thought" in c or "Expanded plan-chip thought" in c or "Worked for" in c for c in calls))
+            # Toggle button itself never gets a translate button, while expanded thought bodies get click-to-translate buttons.
+            self.assertEqual(ag.locator('button[data-testid="worked-for-collapsible"] + [data-chat-translate]').count(), 0)
+            ag.locator('#ag-thought-1 [data-chat-translate] button').click()
+            ag.wait_for_function("() => document.querySelector('#ag-thought-1 [data-chat-fa]')", timeout=3000)
+            self.assertEqual(ag.locator('#ag-thought-2 [data-chat-fa]').count(), 0)
+            ag.close()
             browser.close()
 
     def test_selection_translate_pill_and_shortcut(self):

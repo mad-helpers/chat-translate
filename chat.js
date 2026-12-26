@@ -2337,6 +2337,7 @@ SOFTWARE. */
   function isQaCard(el) {
     if (!el || (!rows.has(el) && !el.getClientRects().length) || host.contains(el) || modalHost.contains(el)) return false
     if (el.closest(userSkip + ',[data-chat-fa],[data-chat-translate],details:not([open]),[data-testid=worked-for-collapsible],' + qaChromeTidSel)) return false
+    if (!t3 && isAntigravityWorkedFor(el)) return false
     if (rows.has(el)) return true
     const hasPrompt = !!el.querySelector('h1,h2,h3,h4,h5,h6,legend,[role=heading],p,.chat-markdown')
     const hasChoice = [...(el.matches(qaInteractiveSel) ? [el] : []), ...el.querySelectorAll(qaInteractiveSel)].some(ctrl => {
@@ -2347,15 +2348,34 @@ SOFTWARE. */
     return el.matches(qaExplicitSel) ? (hasPrompt || hasChoice) : (hasPrompt && hasChoice)
   }
 
+  // Antigravity mounts expanded "Worked for ..." thoughts as a sibling div inside the toggle's .relative wrapper, not as children of the toggle button.
+  const isAntigravityWorkedFor = el => {
+    if (!el) return false
+    if (el.closest('[data-testid="worked-for-collapsible"]')) return true
+    for (let cur = el; cur && cur !== document.body; cur = cur.parentElement) {
+      if (cur.previousElementSibling?.matches('[data-testid="worked-for-collapsible"]')) return true
+      const p = cur.parentElement
+      const first = p?.classList.contains('relative') ? p.firstElementChild : null
+      if (first && first !== cur && (first.matches('[data-testid="worked-for-collapsible"]') ||
+          first.querySelector(':scope > [data-testid="worked-for-collapsible"]'))) return true
+    }
+    return false
+  }
+
   const thinkExplicitSel = '[data-testid*="thought"],[data-testid*="thinking"],[data-testid*="reasoning"]'
   const isThinkingEl = el => {
     if (!el) return false
     if (el.closest(thinkExplicitSel)) return true
     if (t3) {
-      return !!(el.closest('[class*="group/live-work"]') ||
-        (el.closest('[class*="group/timeline-row"]') && el.closest('.text-secondary-label,[class*="line-clamp"],.truncate') && !el.closest(reply)))
+      if (el.closest('[data-v2-item-type="reasoning"],[class*="group/live-work"]')) return true
+      const row = el.closest('[class*="group/timeline-row"],[data-work-entry-id]')
+      if (row && !el.closest(reply)) {
+        if (el.closest('.text-secondary-label,[class*="line-clamp"],.truncate')) return true
+        if (/^(?:Thought|Thinking)\b/i.test(row.querySelector('p')?.textContent?.trim() || '')) return true
+      }
+      return false
     }
-    return !!(el.closest('[data-testid="worked-for-collapsible"]') || (el.closest('details[open]') && el.closest(reply)))
+    return !!(isAntigravityWorkedFor(el) || (el.closest('details[open]') && el.closest(reply)))
   }
 
   function messages() {
@@ -2381,11 +2401,15 @@ SOFTWARE. */
         for (const step of steps) {
           for (const body of step.querySelectorAll('.text-base.leading-relaxed.select-text')) {
             if (body.closest('[data-step-index]') === step && (rows.has(body) || body.getClientRects().length) && !body.closest(agSkip)) {
-              push(body, 'reply')
+              if (isAntigravityWorkedFor(body)) {
+                if (thinkMode !== 'off') push(body, 'thinking')
+              } else {
+                push(body, 'reply')
+              }
             }
           }
         }
-      } else if (t3 || [...container.querySelectorAll(agBody)].some(b => (rows.has(b) || b.getClientRects().length) && !b.closest(agSkip))) {
+      } else if (t3 || [...container.querySelectorAll(agBody)].some(b => (rows.has(b) || b.getClientRects().length) && !b.closest(agSkip) && !isAntigravityWorkedFor(b))) {
         push(container, 'reply')
       }
     }
@@ -2426,11 +2450,17 @@ SOFTWARE. */
         push(el, 'subagent')
       }
       if (thinkMode !== 'off') {
-        for (const th of scope.querySelectorAll('[data-testid="worked-for-collapsible"],' + thinkExplicitSel)) {
+        for (const th of scope.querySelectorAll('[data-testid="worked-for-collapsible"]:not(button),' + thinkExplicitSel)) {
           if (added.has(th) || hasAddedAncestor(th)) continue
           if (th.closest(userSkip + ',details:not([open]),[data-chat-fa],[data-chat-translate]')) continue
           if (!rows.has(th) && (!th.getClientRects().length || (th.textContent || '').trim().length < 16)) continue
           push(th, 'thinking')
+        }
+        for (const body of scope.querySelectorAll(agBody)) {
+          if (added.has(body) || hasAddedAncestor(body)) continue
+          if (body.closest(userSkip + ',' + agSkip) || !isAntigravityWorkedFor(body)) continue
+          if (!rows.has(body) && (!body.getClientRects().length || (body.textContent || '').trim().length < 16)) continue
+          push(body, 'thinking')
         }
       }
     }
@@ -2510,7 +2540,11 @@ SOFTWARE. */
     const bodySel = t3 ? '.chat-markdown' : agBody
     const markdown = node.matches(bodySel) ? null : node.querySelector(bodySel)
     const skipInner = special + ',[data-chat-fa],details:not([open])' + (meta?.kind === 'thinking' ? '' : ',[data-testid=worked-for-collapsible]') + (meta?.kind === 'reply' ? ',[data-testid=turn-cards-container]' : '')
-    const blocked = el => { const hit = el.closest(skipInner); return !!hit && !hit.contains(node) }
+    const blocked = el => {
+      const hit = el.closest(skipInner)
+      if (hit && !hit.contains(node)) return true
+      return !t3 && meta?.kind !== 'thinking' && isAntigravityWorkedFor(el)
+    }
     const parts = Array.from(node.querySelectorAll(prose)).filter(el =>
       (!markdown || el.closest(bodySel)) && (layers.has(el) || el.getClientRects().length) &&
       !blocked(el) &&
@@ -3324,7 +3358,7 @@ SOFTWARE. */
       const base = step.dataset.stepIndex
       // Use stable DOM order across all prose bodies inside this step so revealing/hiding an earlier block never shifts IDs.
       const siblings = [...step.querySelectorAll('.text-base.leading-relaxed.select-text')].filter(b =>
-        b.closest('[data-step-index]') === step && !b.closest('details,[data-testid=worked-for-collapsible],[data-testid=turn-cards-container],[data-chat-fa]'))
+        b.closest('[data-step-index]') === step && !b.closest('details,[data-testid=worked-for-collapsible],[data-testid=turn-cards-container],[data-chat-fa]') && !isAntigravityWorkedFor(b))
       const idx = siblings.indexOf(node)
       return idx > 0 ? `${base}:${idx}` : base
     }
