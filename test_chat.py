@@ -2434,6 +2434,79 @@ class Chat(unittest.TestCase):
             self.assertIn('ترجمه:', page.locator('.subagent-card [data-chat-fa]').inner_text())
             page.close()
 
+            # 1b) T3 Code: v2 secret_request & approval_request cards translate prose/labels/placeholders without touching secret values; resolved timeline row stays untouched
+            page = browser.new_page(viewport={"width": 1000, "height": 700})
+            page.set_content("""<div data-chat-column>
+              <div data-v2-item-type="secret_request" id="resolved-secret"><p>Provided Old API Token · Saved</p></div>
+              <form data-v2-item-type="secret_request" id="secret-card" class="flex min-w-0 flex-col rounded-xl border bg-card p-1">
+                <div class="flex items-center gap-2">
+                  <p id="sec-title">RedFA Cloudflare API Token</p>
+                  <span class="sr-only">Kept out of chat for 24 hours</span>
+                  <button type="button" id="sec-badge"><span class="truncate">Agent access for 24h</span></button>
+                </div>
+                <div class="flex flex-col gap-2 bg-background">
+                  <p id="sec-reason">Wrangler is not logged in. Provide a Cloudflare API Token so I can deploy automatically. <a href="https://dash.cloudflare.com">dash.cloudflare.com</a></p>
+                  <label for="sec-inp-0" id="sec-lbl-0">RedFA Personal Cloudflare API Token</label>
+                  <div><input id="sec-inp-0" type="password" placeholder="Paste token from your personal RedFA Cloudflare account"><button type="button" id="sec-eye"><svg aria-hidden="true"></svg></button></div>
+                  <label for="sec-inp-1" id="sec-lbl-1">Optional 1Password reference</label>
+                  <div><input id="sec-inp-1" type="text" placeholder="op://vault/item/field"></div>
+                  <div><button type="submit" id="sec-save">Save securely</button><button type="button" id="sec-decline">Decline</button></div>
+                </div>
+              </form>
+              <div role="group" data-v2-item-type="approval_request" id="approval-card" class="flex flex-col rounded-xl border bg-card p-3">
+                <p id="appr-reason">Run database migration before deploying the worker?</p>
+                <button type="button" id="appr-allow">Allow for this session</button>
+              </div>
+              <form data-chat-composer-form><div data-testid="composer-editor" contenteditable="true"></div></form>
+            </div>""")
+            page.evaluate("""() => {
+              window.calls = [];
+              document.getElementById('sec-eye').onclick = () => {
+                const eye = document.getElementById('sec-eye');
+                eye.innerHTML = '<svg aria-hidden="true" data-shown="1"></svg>';
+              };
+              window.chatStore = raw => {
+                const m = JSON.parse(raw);
+                if (m.type === 'lookup') chatStoreResult([m.id, {}]);
+              };
+              window.translateText = raw => {
+                const [id, prov, dir, body] = JSON.parse(raw);
+                window.calls.push(body);
+                const out = body.split('\\n⟦P⟧\\n').map(p => 'ترجمه: ' + p).join('\\n⟦P⟧\\n');
+                setTimeout(() => chatResult(id, out, ''), 10);
+              };
+            }""")
+            page.evaluate('models=>(' + script + ')("t3code",models,{appState:{on:true,provider:"Codex",mode:"smart",targetLang:"fa"}})', MODELS)
+            page.wait_for_function("() => document.querySelector('#sec-reason [data-chat-fa]') && document.querySelector('#appr-allow [data-chat-fa]')", timeout=4000)
+            sec_calls = [c for c in page.evaluate("window.calls") if "Wrangler is not logged in" in c]
+            self.assertEqual(len(sec_calls), 1)
+            self.assertIn("RedFA Cloudflare API Token", sec_calls[0])
+            self.assertIn("Agent access for 24h", sec_calls[0])
+            self.assertIn("RedFA Personal Cloudflare API Token", sec_calls[0])
+            self.assertIn("Paste token from your personal RedFA Cloudflare account", sec_calls[0])
+            self.assertIn("Save securely", sec_calls[0])
+            self.assertNotIn("op://vault/item/field", sec_calls[0])
+            self.assertNotIn("Kept out of chat", sec_calls[0])
+            # Resolved non-card timeline row stays untouched.
+            self.assertNotIn("Provided Old API Token", "\n".join(page.evaluate("window.calls")))
+            # Prose placeholder is translated while input stays LTR and reference placeholder stays untouched.
+            self.assertTrue(page.locator('#sec-inp-0').get_attribute('placeholder').startswith('ترجمه:'))
+            self.assertEqual(page.locator('#sec-inp-1').get_attribute('placeholder'), 'op://vault/item/field')
+            self.assertIsNone(page.locator('#sec-inp-0').get_attribute('dir'))
+            # Typing a real secret + toggling the eye icon never leaks the value or drops translations.
+            page.locator('#sec-inp-0').fill('sk-live-never-leak-9876543210')
+            page.locator('#sec-eye').click()
+            page.wait_for_timeout(800)
+            self.assertEqual(page.locator('#sec-inp-0').input_value(), 'sk-live-never-leak-9876543210')
+            self.assertNotIn('sk-live-never-leak-9876543210', "\n".join(page.evaluate("window.calls")))
+            self.assertEqual(page.locator('#sec-reason [data-chat-fa]').count(), 1)
+            # Toggling original restores both DOM text and original English placeholder without touching input value.
+            page.locator('#secret-card [data-chat-translate] button').click()
+            page.wait_for_function("() => !document.querySelector('#sec-reason [data-chat-fa]')", timeout=3000)
+            self.assertEqual(page.locator('#sec-inp-0').get_attribute('placeholder'), 'Paste token from your personal RedFA Cloudflare account')
+            self.assertEqual(page.locator('#sec-inp-0').input_value(), 'sk-live-never-leak-9876543210')
+            page.close()
+
             # 2) Antigravity: turn-cards-container Q&A + browser-subagent-row + open <details open>, while worked-for-collapsible stays skipped
             page = browser.new_page(viewport={"width": 1000, "height": 700})
             page.set_content("""<div data-testid="conversation-view">

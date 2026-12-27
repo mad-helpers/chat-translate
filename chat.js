@@ -1036,6 +1036,10 @@ SOFTWARE. */
   ]
 
   function restoreEnglish(el) {
+    if (el.dataset.chatPhOrig !== undefined) {
+      el.placeholder = el.dataset.chatPhOrig
+      delete el.dataset.chatPhOrig
+    }
     if (el.dataset.chatDisplay !== undefined) {
       const value = el.dataset.chatDisplay
       if (value) el.style.setProperty('display', value, el.dataset.chatPriority || '')
@@ -2295,7 +2299,8 @@ SOFTWARE. */
   const agBody = '.text-base.leading-relaxed.select-text,.chat-markdown'
   const agSkip = 'details:not([open]),[data-testid=worked-for-collapsible],[data-chat-fa]'
   const userSkip = '[data-message-role=user],[data-testid=user-message],[data-testid=user-input-step],[data-testid=composer-editor],[data-lexical-editor=true]'
-  const qaExplicitSel = '[data-testid="interaction-takeover-card"],[data-testid*="question"],[data-testid^="ask-"],[data-testid^="ask_"],[data-testid*="-ask-"],[data-testid*="_ask_"],[data-testid*="user-input"],[data-testid*="approval"]'
+  const t3RequestCardSel = 'form[data-v2-item-type$="_request"],section[data-v2-item-type$="_request"],[data-v2-item-type$="_request"].bg-card,[data-v2-item-type="system_notice"].bg-card,[data-pending-user-input-options]'
+  const qaExplicitSel = '[data-testid="interaction-takeover-card"],[data-testid*="question"],[data-testid^="ask-"],[data-testid^="ask_"],[data-testid*="-ask-"],[data-testid*="_ask_"],[data-testid*="user-input"],[data-testid*="approval"]' + (t3 ? ',' + t3RequestCardSel : '')
   const qaCandidateSel = t3
     ? '[data-slot="composer-banner-attachment"],' + qaExplicitSel
     : qaExplicitSel + ',[data-testid="turn-cards-container"] > *'
@@ -2339,6 +2344,15 @@ SOFTWARE. */
         (hasDirectText(c) || !c.querySelector(':is(span,div,p,button,label):not([data-chat-source]):not([data-chat-fa])')))
       if (leaves.length) leaves.forEach(leaf => add(leaf, true))
       else add(ctrl, true)
+    }
+    for (const inp of node.querySelectorAll('input[placeholder],textarea[placeholder]')) {
+      if (seen.has(inp) || (!layers.has(inp) && !inp.getClientRects().length) || inp.closest('[aria-hidden=true],.sr-only,[data-chat-fa],[data-chat-translate]')) continue
+      // Only translate static prose placeholders; never read user-typed input values or secret/reference examples.
+      const ph = (inp.dataset.chatPhOrig ?? inp.getAttribute('placeholder') ?? '').trim()
+      if (!/[a-zA-Z\u00C0-\u024F]{2,}\s+[a-zA-Z\u00C0-\u024F]{2,}/.test(ph) || /⟦[PSEB]⟧/.test(ph)) continue
+      if (/(?:^op:\/\/|https?:\/\/|(?:password|api[_-]?key|token|secret)['"]?\s*[:=]\s*\S|(?:sk-|nvapi-|gsk_|gh[pousr]_|AIza|Bearer\s))/i.test(ph)) continue
+      seen.add(inp)
+      picked.push(inp)
     }
     if (!picked.length && node.matches(qaExplicitSel)) {
       for (const el of node.querySelectorAll('div,span')) {
@@ -2610,6 +2624,10 @@ SOFTWARE. */
 
   // Only marker positions come back from the translator. Markup comes from the original message.
   function encode(el) {
+    if (el.matches('input,textarea')) {
+      const text = (el.dataset.chatPhOrig ?? el.getAttribute('placeholder') ?? '').trim()
+      return {el, placeholder: true, runs: [], anchors: [], text}
+    }
     const runs = [], anchors = [[el, 'afterbegin']]
     let position = 0
     function marker(type, node) {
@@ -2627,7 +2645,8 @@ SOFTWARE. */
         if (t3 && node.matches('span[aria-hidden="true"]') && node.closest('a[href]') &&
             !node.textContent.trim() && node.querySelector('img,svg')) return ''
         if (node.matches(special) || !node.matches('a,strong,b,em,i,s,del,mark,ol,ul,li,p,blockquote,span,div,u,small,sub,sup') ||
-            node.matches('a') && (/^(?:command|file|vscode|t3code):/i.test(node.protocol) || /^(?:https?:\/\/|www\.|[/@])/.test(node.textContent.trim()))) {
+            node.matches('a') && (/^(?:command|file|vscode|t3code):/i.test(node.protocol) || /^(?:https?:\/\/|www\.|[/@])/.test(node.textContent.trim()) ||
+              !!node.hostname && node.textContent.trim().toLowerCase() === node.hostname.toLowerCase())) {
           return marker('B', node)
         }
         if (!node.matches('span,div')) return marker('S', node) + Array.from(node.childNodes, walk).join('') + marker('E', node)
@@ -2657,7 +2676,12 @@ SOFTWARE. */
     el.replaceChildren(frag)
   }
 
-  function makeLayer({el, runs, anchors, text}, value) {
+  function makeLayer({el, runs, anchors, text, placeholder}, value) {
+    if (placeholder) {
+      const out = value.replace(/⟦[SEB]⟧/g, '').trim()
+      if (!out) throw new Error('tokens')
+      return [{placeholder: out}]
+    }
     const marks = s => (s.match(/⟦[SEB]⟧/g) || []).join('')
     if (!value.replace(/⟦[SEB]⟧/g, '').trim() || marks(text) !== marks(value)) throw new Error('tokens')
     const isRtl = isRtlLang(targetLang)
@@ -2741,7 +2765,8 @@ SOFTWARE. */
           child.dataset.chatBidiStyle = child.style.unicodeBidi || ''
           child.style.unicodeBidi = 'isolate'
           const forceLtr = child.matches('pre,code,kbd,samp,[data-mention],.katex,.mermaid,math,mjx-container') ||
-            (child.matches('a') && /^(?:https?:\/\/|www\.|[/@]|[A-Za-z]:[\\/])/.test(child.textContent.trim()))
+            (child.matches('a') && (/^(?:https?:\/\/|www\.|[/@]|[A-Za-z]:[\\/])/.test(child.textContent.trim()) ||
+              !!child.hostname && child.textContent.trim().toLowerCase() === child.hostname.toLowerCase()))
           if (forceLtr && !child.getAttribute('dir')) child.dir = 'ltr'
           if (child.matches('pre')) {
             child.dataset.chatBidiAlign = child.style.textAlign || ''
@@ -2752,6 +2777,13 @@ SOFTWARE. */
         }
       }
       for (const item of entry.items) {
+        if (item.placeholder !== undefined) {
+          if (show) {
+            if (el.dataset.chatPhOrig === undefined) el.dataset.chatPhOrig = el.getAttribute('placeholder') || ''
+            if (el.placeholder !== item.placeholder) el.placeholder = item.placeholder
+          }
+          continue
+        }
         const {layer, nodes} = item
         if (!show) {
           layer?.remove()
@@ -2842,7 +2874,7 @@ SOFTWARE. */
     const resume = saved && saved.text === text
     const control = document.createElement('div')
     control.dataset.chatTranslate = ''
-    control.style.cssText = 'display:inline-flex;margin-top:6px'
+    control.style.cssText = 'display:inline-flex;align-self:flex-start;margin-top:6px'
     owned.add(control)
     const shadow = control.attachShadow({mode: 'closed'})
     shadow.innerHTML = `<style>
@@ -3473,8 +3505,8 @@ SOFTWARE. */
       for (const wrap of node.querySelectorAll('[data-chat-source]')) {
         if (!owned.has(wrap)) wrap.replaceWith(...wrap.childNodes)
       }
-      if (!layers.has(node) && node.matches('[data-chat-display],[data-chat-dir]')) restoreEnglish(node)
-      for (const el of node.querySelectorAll('[data-chat-display],[data-chat-dir]')) {
+      if (!layers.has(node) && node.matches('[data-chat-display],[data-chat-dir],[data-chat-ph-orig]')) restoreEnglish(node)
+      for (const el of node.querySelectorAll('[data-chat-display],[data-chat-dir],[data-chat-ph-orig]')) {
         if (!layers.has(el)) restoreEnglish(el)
       }
       const siblingHost = node.closest('button') || ((node.tagName === 'SPAN' || node.getAttribute('role') === 'radiogroup') ? node : null)
