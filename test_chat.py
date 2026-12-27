@@ -2262,6 +2262,114 @@ class Chat(unittest.TestCase):
                 )
 
 
+    def test_subagent_side_chat(self):
+        script = Path("chat.js").read_text(encoding="utf8").replace("mode: 'closed'", "mode: 'open'")
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            page = browser.new_page()
+            page.set_default_timeout(4000)
+            form = """<form data-chat-composer-form>
+              <div contenteditable="true" data-testid="composer-editor"></div>
+              <button type="submit" aria-label="Send">Send</button></form>"""
+            html = f"""<style>main,aside{{width:48%;float:left}}form{{margin-top:200px;height:80px}}</style>
+              <main data-chat-column><div data-message-role="assistant" data-message-id="same"><p>Main result</p></div>{form}</main>
+              <aside data-side-chat-pane="child-1234"><div data-chat-column>
+                <div data-message-role="assistant" data-message-id="same"><div class="chat-markdown"><p>Side result</p></div></div>
+                <div data-testid="thinking"><div class="chat-markdown"><p>Private thought</p></div></div>
+                <div data-message-role="user"><div class="chat-markdown">User prompt</div></div>{form}
+              </div></aside>
+              <div inert data-side-chat-pane="hidden-123"><div data-message-role="assistant"><p>Hidden answer</p></div>{form}</div>
+              <div data-testid="thread-subagents-panel"><div data-subagent-panel-row="task">
+                <button onclick="window.opened=true"><span class="truncate text-sm font-medium">Audit the changes</span>
+                  <span class="min-w-0 flex-1 truncate">Review in progress</span><time>12s</time></button>
+                <button data-subagent-action>Stop</button></div></div>
+              <div role="dialog"><section aria-label="Worker"><h3>Worker</h3>
+                <p class="whitespace-pre-wrap break-words">Look at this task</p>
+                <ol class="list-none"><li><span>Answer</span><code>tool input</code>
+                  <pre class="whitespace-pre-wrap break-words">Task complete</pre></li></ol></section></div>"""
+            page.route("**/*", lambda route: route.fulfill(body=html, content_type="text/html"))
+            page.goto("http://127.0.0.1/#/proj/parent-123")
+            page.evaluate("""() => {
+              window.sent = []; window.calls = []; window.watched = []
+              window.chatStore = raw => {
+                const m = JSON.parse(raw)
+                if (m.type === 'lookup') chatStoreResult([m.id, {}])
+                if (m.type === 'watch') watched.push(m.thread)
+              }
+              window.translateText = raw => {
+                const [id, provider, dir, text] = JSON.parse(raw)
+                calls.push(text)
+                if (dir === 'en') window.finish = () => chatResult(id, 'Check this.', '')
+                else setTimeout(() => chatResult(id, text.split('⟦P⟧').map(() => 'ترجمه').join('⟦P⟧'), ''), 5)
+              }
+              document.onsubmit = e => {
+                e.preventDefault()
+                const ed = e.target.querySelector('[contenteditable]')
+                sent.push([e.target.parentElement.closest('[data-side-chat-pane]')?.dataset.sideChatPane, ed.innerText])
+                ed.innerText = ''
+              }
+              document.querySelector('main [contenteditable]').innerText = 'Unrelated draft'
+            }""")
+            page.evaluate('models=>(' + script + ')("t3code",models,{appState:{on:true,mode:"auto",provider:"Codex",replyEn:false}})', MODELS)
+            self.assertEqual(page.locator('[data-chat-launcher]').count(), 1)
+            self.assertEqual(page.locator('[inert] [data-chat-translate], [data-message-role=user] [data-chat-translate]').count(), 0)
+            page.locator('[data-chat-launcher] button').click()
+            self.assertEqual(page.locator('#chat-translate-desktop #collapse').get_attribute('aria-expanded'), 'true')
+            page.locator('#chat-translate-desktop #collapse').click()
+            for scope in ('[data-subagent-panel-row]', 'aside [data-message-role=assistant]', 'li'):
+                page.locator(scope + ' [data-chat-translate] button').click()
+                page.locator(scope + ' [data-chat-fa]').first.wait_for()
+            self.assertFalse(page.evaluate("!!window.opened"))
+            self.assertEqual(page.evaluate("calls"), ["Audit the changes\n⟦P⟧\nReview in progress", "Side result", "Task complete"])
+            self.assertEqual(page.locator('[data-subagent-panel-row] [data-chat-fa]').count(), 2)
+            self.assertEqual(page.locator('main [data-chat-fa]').count(), 0)
+            page.locator('main [contenteditable]').focus()
+            page.wait_for_function("() => document.querySelector('#chat-translate-desktop').getBoundingClientRect().left < innerWidth/2")
+            # Switch and send in one event loop turn, before the next polling tick.
+            page.evaluate("""() => {
+              const el = document.querySelector('aside [contenteditable]')
+              el.innerText = 'بررسی کن'
+              el.focus()
+              el.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true, cancelable:true}))
+              document.querySelector('main [contenteditable]').focus()
+              finish()
+            }""")
+            page.wait_for_function("sent.length === 1")
+            self.assertEqual(page.evaluate("sent"), [["child-1234", "Check this."]])
+            self.assertIn("t3:#/proj/child-1234", page.evaluate("watched"))
+            page.evaluate("""() => document.querySelector('aside form').insertAdjacentHTML('beforebegin',
+              '<div id="new" data-message-role="assistant"><div class="chat-markdown">New answer</div></div>')""")
+            page.locator('#new [data-chat-fa]').wait_for()
+            self.assertEqual(page.evaluate("calls.slice(3)"), ["بررسی کن", "New answer"])
+            self.assertEqual(page.locator('[data-subagent-panel-row] [data-chat-translate]').count(), 1)
+            page.evaluate("""() => {
+              document.querySelector('aside [contenteditable]').innerText = 'تست دکمه'
+              document.querySelector('aside button[type=submit]').click()
+              finish()
+            }""")
+            page.wait_for_function("sent.length === 2")
+            self.assertEqual(page.evaluate("sent[1]"), ["child-1234", "Check this."])
+            page.evaluate("""() => {
+              document.querySelector('aside [contenteditable]').innerText = 'دوباره بررسی کن'
+              document.querySelector('aside button[type=submit]').click()
+              document.querySelector('aside').dataset.sideChatPane = 'another-123'
+              finish()
+            }""")
+            page.wait_for_timeout(100)
+            self.assertEqual(page.evaluate("sent.length"), 2)
+            self.assertEqual(page.locator('aside [contenteditable]').inner_text(), 'دوباره بررسی کن')
+            self.assertEqual(page.locator('main [contenteditable]').inner_text(), 'Unrelated draft')
+            page.evaluate("""() => {
+              document.querySelector('aside [contenteditable]').innerText = 'حالا چی؟'
+              document.querySelector('aside form').requestSubmit()
+              document.querySelector('aside').remove()
+              finish()
+            }""")
+            page.locator('[data-chat-launcher]').wait_for(state="detached")
+            self.assertEqual(page.evaluate("sent.length"), 2)
+            self.assertEqual(page.locator('main [contenteditable]').inner_text(), 'Unrelated draft')
+            browser.close()
+
     def test_qa_cards_and_subagent_outputs(self):
         script = Path("chat.js").read_text(encoding="utf8").replace("mode: 'closed'", "mode: 'open'")
         with sync_playwright() as pw:

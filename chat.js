@@ -7,6 +7,10 @@
 
   const t3 = app === "t3code"
   const composer = t3 ? '[data-chat-composer-form]' : '[data-testid="agent-input-box"]'
+  const sidePane = '[data-side-chat-pane]'
+  const panelText = '[data-subagent-title],span.truncate.text-sm.font-medium,span.min-w-0.flex-1.truncate'
+  const paneId = el => t3 ? el?.closest(sidePane)?.dataset.sideChatPane || '' : ''
+  const inactive = '[inert],[hidden]'
   const editor = t3 ? '[data-testid="composer-editor"]' : '[data-lexical-editor=true][aria-label="Message input"]'
   const reply = t3 ? '[data-message-role=assistant]' : '[data-testid="agent-response"]'
   const prose = 'p,li,h1,h2,h3,h4,h5,h6,th,td,caption,figcaption,dt,dd,blockquote:not(:has(p,ul,ol,li))'
@@ -383,6 +387,8 @@
   }
 
   const host = document.createElement('div')
+  const extraLaunchers = new Map()
+  let parkedDrafts = new WeakMap()
   host.id = "chat-translate-desktop"
   const ui = host.attachShadow({mode: 'closed'})
   // BEGIN GLISSE · npm run build:glass
@@ -887,7 +893,8 @@ SOFTWARE. */
     tip.dir = tr('dir')
     tip.textContent = button.ariaLabel
     tip.hidden = false
-    placeBubble(tip, button, button.getRootNode() === ui && activeBox?.getBoundingClientRect())
+    const root = button.getRootNode()
+    placeBubble(tip, button, (root === ui ? activeBox : root.host?.composer)?.getBoundingClientRect())
   }
   function tooltips(root) {
     root.addEventListener('pointerover', e => {
@@ -1145,7 +1152,7 @@ SOFTWARE. */
   })
   setupDropdown(mode, modeItems, 'smart', () => {
     unfinished.clear()
-    for (const id of [...choices.keys()]) if (!id.startsWith('thinking:')) choices.delete(id)
+    for (const id of [...choices.keys()]) if (!/^(?:side:[^:]+:)?thinking:/.test(id)) choices.delete(id)
     showAll = mode.value === 'auto'
     saveAppState()
     saveView(thread)
@@ -2008,6 +2015,13 @@ SOFTWARE. */
     const activity = tr(pendingSend?.destination ? 'switchPending' : 'translating')
     miniBusy.setAttribute('aria-label', activity)
     collapse.setAttribute('aria-label', 'ChatTranslate · ' + (busy ? activity : state) + ' · ' + cLabel)
+    for (const {section, button} of extraLaunchers.values()) {
+      section.lang = bar.lang
+      section.dir = bar.dir
+      section.dataset.on = String(on)
+      button.disabled = sending
+      button.ariaLabel = 'ChatTranslate · ' + (sending ? activity : state) + ' · ' + tr('expand')
+    }
     if (power.getAttribute('aria-label') !== state) power.innerHTML = ICONS[on ? 'power' : 'off']
     power.setAttribute('aria-label', state)
     power.setAttribute('aria-pressed', String(on))
@@ -2191,7 +2205,7 @@ SOFTWARE. */
     generation++
     hideSelection()
     if (settleTimer) { clearTimeout(settleTimer); settleTimer = null }
-    if (!sending && draft?.valid && draft.el.isConnected && read(draft.el) === draft.after) {
+    if (!sending && draft?.valid && draft.el.isConnected && draft.side === paneId(draft.el) && read(draft.el) === draft.after) {
       const snapDraft = draft
       draft = null
       replace(snapDraft.el, snapDraft.before, snapDraft.widgets)
@@ -2262,7 +2276,7 @@ SOFTWARE. */
     const allRows = [...rows.values()].filter(r => r.kind !== 'thinking')
     const revealing = !allRows.some(r => r.visible && (r.state === 'ready' || r.state === 'queued' || r.state === 'busy'))
     showAll = mode.value === 'smart' ? false : revealing
-    for (const id of [...choices.keys()]) if (!id.startsWith('thinking:')) choices.delete(id)
+    for (const id of [...choices.keys()]) if (!/^(?:side:[^:]+:)?thinking:/.test(id)) choices.delete(id)
     for (const r of allRows) {
       r.visible = revealing
       if (mode.value === 'smart') choices.set(r.id, revealing)
@@ -2381,6 +2395,12 @@ SOFTWARE. */
 
   function messages() {
     const scope = activeBox?.closest('[data-chat-column]') || (!t3 && document.querySelector('[data-testid="conversation-view"]')) || document
+    const paneSelector = '[data-chat-column],[data-side-chat-pane],[data-testid="thread-subagents-panel"]'
+    const roots = t3 && document.querySelector('[data-chat-column]')
+      ? [...document.querySelectorAll(paneSelector)].filter(p => !p.closest(inactive) && !p.parentElement?.closest(paneSelector))
+      : [scope]
+    const select = selector => roots.length === 1 ? roots[0].querySelectorAll(selector) :
+      roots.flatMap(root => [...root.querySelectorAll(selector)])
     const nodes = []
     const added = new Set()
     const hasAddedAncestor = el => {
@@ -2388,14 +2408,15 @@ SOFTWARE. */
       return false
     }
     const push = (el, kind, compact = false) => {
-      if (!el || added.has(el) || hasAddedAncestor(el)) return
+      if (!el || added.has(el) || el.hasAttribute('data-chat-fa') || hasAddedAncestor(el)) return
+      if (t3 && el.closest(inactive)) return
       if (!rows.has(el) && !el.getClientRects().length) return
       if (host.contains(el) || modalHost.contains(el)) return
       added.add(el)
       nodeMeta.set(el, {kind, compact})
       nodes.push(el)
     }
-    for (const container of scope.querySelectorAll(reply)) {
+    for (const container of select(reply)) {
       if (!rows.has(container) && !container.getClientRects().length) continue
       const steps = t3 ? [] : [...container.querySelectorAll('[data-step-index]')]
       if (steps.length) {
@@ -2411,12 +2432,14 @@ SOFTWARE. */
           }
         }
       } else if (t3 || [...container.querySelectorAll(agBody)].some(b => (rows.has(b) || b.getClientRects().length) && !b.closest(agSkip) && !isAntigravityWorkedFor(b))) {
-        push(container, 'reply')
+        if (paneId(container) && isThinkingEl(container)) {
+          if (thinkMode !== 'off') push(container, 'thinking')
+        } else push(container, paneId(container) ? 'side' : 'reply')
       }
     }
     // Interactive model Q&A, question, and approval cards (in chat column or attached above composer).
     const qaRoots = new Set()
-    for (const el of scope.querySelectorAll(qaCandidateSel)) qaRoots.add(el)
+    for (const el of select(qaCandidateSel)) qaRoots.add(el)
     const composerHost = activeBox?.closest('[data-slot="composer-shell"]') || activeBox?.parentElement
     if (composerHost && composerHost !== scope) for (const el of composerHost.querySelectorAll(qaCandidateSel)) qaRoots.add(el)
     if (activeBox) for (const el of activeBox.querySelectorAll(qaCandidateSel)) qaRoots.add(el)
@@ -2427,11 +2450,22 @@ SOFTWARE. */
     }
     // Subagent outputs, delegated task summaries, expanded plan/artifact markdown, and optional thinking blocks.
     if (t3) {
-      for (const md of scope.querySelectorAll('.chat-markdown')) {
+      for (const row of document.querySelectorAll('[data-subagent-panel-row]')) {
+        if (row.querySelector(panelText)) push(row, 'subagent', true)
+      }
+      // Native child work uses plain paragraphs and step text, alongside separate tool inputs.
+      for (const prompt of document.querySelectorAll('[role=dialog] section[aria-label] > h3 + p.whitespace-pre-wrap.break-words')) {
+        push(prompt, 'subagent', true)
+        for (const step of prompt.parentElement.querySelectorAll(':scope > ol.list-none > li > pre.whitespace-pre-wrap.break-words')) {
+          const thinking = /\b(thought|thinking|reasoning)\b/i.test(step.parentElement.querySelector('span')?.textContent)
+          if (!thinking || thinkMode !== 'off') push(step, thinking ? 'thinking' : 'subagent', true)
+        }
+      }
+      for (const md of select('.chat-markdown')) {
         if (added.has(md) || hasAddedAncestor(md)) continue
         if (md.closest(reply + ',' + userSkip + ',details:not([open]),[data-chat-fa],[data-chat-translate]')) continue
         if (md.parentElement?.closest('.chat-markdown')) continue
-        if (!rows.has(md) && (!md.getClientRects().length || (md.textContent || '').trim().length < 16)) continue
+        if (!rows.has(md) && (!md.getClientRects().length || (!paneId(md) && (md.textContent || '').trim().length < 16))) continue
         if (isThinkingEl(md)) {
           if (thinkMode !== 'off') push(md, 'thinking')
           continue
@@ -2537,22 +2571,28 @@ SOFTWARE. */
 
   function proseParts(node) {
     const meta = nodeMeta.get(node)
+    if (t3 && node.matches('[data-subagent-panel-row]')) {
+      return [...node.querySelectorAll(panelText)].filter(el => !el.closest('[data-chat-fa],[data-subagent-action]') &&
+        el.textContent.trim() && !hasMarkerText(el))
+    }
     if (meta?.kind === 'qa') return qaParts(node)
     const bodySel = t3 ? '.chat-markdown' : agBody
     const markdown = node.matches(bodySel) ? null : node.querySelector(bodySel)
-    const skipInner = special + ',[data-chat-fa],details:not([open])' + (meta?.kind === 'thinking' ? '' : ',[data-testid=worked-for-collapsible]') + (meta?.kind === 'reply' ? ',[data-testid=turn-cards-container]' : '')
+    const skipInner = special + ',[data-chat-fa],details:not([open])' + (meta?.kind === 'thinking' ? '' : ',[data-testid=worked-for-collapsible]') + (meta?.kind === 'reply' || meta?.kind === 'side' ? ',[data-testid=turn-cards-container]' : '')
     const blocked = el => {
       const hit = el.closest(skipInner)
       if (hit && !hit.contains(node)) return true
-      return !t3 && meta?.kind !== 'thinking' && isAntigravityWorkedFor(el)
+      return t3 ? meta?.kind === 'side' && isThinkingEl(el) : meta?.kind !== 'thinking' && isAntigravityWorkedFor(el)
     }
     const parts = Array.from(node.querySelectorAll(prose)).filter(el =>
       (!markdown || el.closest(bodySel)) && (layers.has(el) || el.getClientRects().length) &&
       !blocked(el) &&
       !node.contains(el.parentElement.closest(prose)) && el.textContent.trim() && !hasMarkerText(el))
+    if (!parts.length && meta?.kind === 'side' && markdown && !markdown.childElementCount &&
+        markdown.textContent.trim() && !blocked(markdown) && !hasMarkerText(markdown)) return [markdown]
     if (parts.length || (meta?.kind !== 'subagent' && meta?.kind !== 'thinking')) return parts
     // Subagent rows and inline .chat-markdown spans sometimes render text directly without <p> children.
-    if (node.matches('.chat-markdown')) {
+    if (node.matches('.chat-markdown,p,pre,span')) {
       return node.textContent.trim() && !hasMarkerText(node) ? [node] : []
     }
     const leaves = Array.from(node.querySelectorAll('div,span')).filter(el =>
@@ -2838,8 +2878,11 @@ SOFTWARE. */
     rows.set(node, row)
     button.onclick = e => { e.stopPropagation(); toggle(row) }
     const outerBtn = node.closest('button')
-    if (outerBtn) outerBtn.after(control)
-    else if (node.tagName === 'SPAN' || node.getAttribute('role') === 'radiogroup') node.after(control)
+    if (node.matches('[data-subagent-panel-row]')) {
+      control.style.cssText = 'display:inline-flex;align-self:center;flex:none;margin-inline-end:4px'
+      node.prepend(control)
+    } else if (outerBtn) outerBtn.after(control)
+    else if (node.matches('span,p,pre,[role=radiogroup]')) node.after(control)
     else node.append(control)
     row.observer = new MutationObserver(records => {
       const external = records.some(rec => {
@@ -3051,7 +3094,8 @@ SOFTWARE. */
 
   last.onclick = () => {
     tick()
-    const row = rows.get(messages().filter(n => rows.has(n) && rows.get(n).kind !== 'thinking').at(-1))
+    const row = rows.get(messages().findLast(n => rows.has(n) && rows.get(n).kind !== 'thinking' &&
+      paneId(n) === paneId(activeBox) && !n.closest('[data-subagent-panel-row],[role=dialog]')))
     if (!row) { status.textContent = tr('noReply'); return }
     if (!row.visible || row.state !== 'ready') toggle(row)
   }
@@ -3183,7 +3227,7 @@ SOFTWARE. */
     return fallback
   }
   restore.onclick = async () => {
-    if (!draft || sending || !draft.el.isConnected || read(draft.el) !== draft.after) return
+    if (!draft || sending || !draft.el.isConnected || !activeBox?.contains(draft.el) || draft.side !== paneId(activeBox) || read(draft.el) !== draft.after) return
     const snap = draft
     sending = true
     let ok = false
@@ -3196,6 +3240,12 @@ SOFTWARE. */
     }
   }
 
+  function watchComposer(box) {
+    const side = paneId(box)
+    const target = side ? thread.slice(0, thread.lastIndexOf('/') + 1) + side : thread
+    if (on && mode.value !== 'manual' && isChatThread(target) && !isDraftRoute(target)) postStore({type: 'watch', thread: target})
+  }
+
   async function send(el, button, key) {
     const widgets = snapshotWidgets(el)
     const original = read(el)
@@ -3204,6 +3254,9 @@ SOFTWARE. */
     if (!source || (widgets.length && before.some(t => t.includes('⟦P⟧')))) return
     draft = null
     const epoch = generation, here = thread
+    const box = activeBox, side = paneId(box)
+    const sameComposer = () => el.isConnected && box.contains(el) && here === threadKey() &&
+      paneId(box) === side && !box.closest(inactive)
     const job = pendingSend = {}
     sending = true
     renderBar()
@@ -3213,7 +3266,7 @@ SOFTWARE. */
       const english = translatedPrompt ? await translate('en', source) : source
       if (epoch !== generation) return
       // Allow user to switch windows while translating — only abort if text was edited or thread changed.
-      if (!el.isConnected || here !== threadKey() || original !== read(el) || !intact(el, widgets)) {
+      if (!sameComposer() || original !== read(el) || !intact(el, widgets)) {
         status.textContent = tr('msgChanged')
         return
       }
@@ -3222,7 +3275,7 @@ SOFTWARE. */
         status.textContent = ''
         lastSendAt = Date.now()
         replay = true
-        const submitBtn = (button?.isConnected && !button.disabled && activeBox.contains(button)) ? button : findSendButton(activeBox)
+        const submitBtn = (button?.isConnected && !button.disabled && box.contains(button)) ? button : findSendButton(box)
         if (submitBtn && !key?.ctrlKey && !key?.metaKey) submitBtn.click()
         else el.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, ...key}))
         return
@@ -3237,28 +3290,28 @@ SOFTWARE. */
         if (addHint && !alreadyHinted(after.join(' '))) after[after.length - 1] += ' ' + hintLine
       }
       const ok = await replace(el, after, widgets)
-      if (epoch !== generation || !el.isConnected || here !== threadKey()) return
+      if (epoch !== generation || !sameComposer()) return
       const expected = normalize(widgets.length ? after.join(' ') : after)
       const currentText = () => widgets.length ? editableText(el).map(n => n.data).join(' ') : read(el)
       const replaced = currentText()
-      const canSubmit = () => !(button?.isConnected && button.disabled || activeBox?.querySelector('button[type=submit]:disabled')) ||
-        !!findSendButton(activeBox)
+      const canSubmit = () => !(button?.isConnected && button.disabled || box.querySelector('button[type=submit]:disabled')) ||
+        !!findSendButton(box)
       // Plain text needs one editor commit. Rich drafts can remount chips after 30ms.
       await new Promise(resolve => setTimeout(resolve, widgets.length ? 40 : 16))
       // File chips can already be empty at the first read. Verify their original signatures after hydration.
-      for (let i = 0; i < 30 && epoch === generation && el.isConnected && here === threadKey() &&
+      for (let i = 0; i < 30 && epoch === generation && sameComposer() &&
           currentText() === replaced && (!intact(el, widgets) || !canSubmit()); i++) {
         await new Promise(resolve => setTimeout(resolve, 25))
       }
-      if (epoch !== generation || !el.isConnected || here !== threadKey()) {
+      if (epoch !== generation || !sameComposer()) {
         if (epoch === generation) status.textContent = ''
         return
       }
-      if (!activeBox?.contains(el) || !intact(el, widgets) || currentText() !== replaced) {
+      if (!intact(el, widgets) || currentText() !== replaced) {
         status.textContent = tr('msgChanged')
         return
       }
-      draft = {el, before, widgets, after: read(el), valid: ok && normalize(replaced) === expected}
+      draft = {el, side, before, widgets, after: read(el), valid: ok && normalize(replaced) === expected}
       if (!draft.valid) {
         status.textContent = tr('replaceFail')
         return
@@ -3269,10 +3322,10 @@ SOFTWARE. */
       }
       if (!canSubmit()) { status.textContent = tr('notSent'); return }
       status.textContent = ''
-      if (on && mode.value !== 'manual' && isChatThread(thread) && !isDraftRoute(thread)) postStore({type: 'watch', thread})
+      watchComposer(box)
       lastSendAt = Date.now()
       replay = true
-      const submitBtn = (button?.isConnected && !button.disabled && activeBox.contains(button)) ? button : findSendButton(activeBox)
+      const submitBtn = (button?.isConnected && !button.disabled && box.contains(button)) ? button : findSendButton(box)
       if (submitBtn && !key?.ctrlKey && !key?.metaKey) submitBtn.click()
       else el.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, ...key}))
       if (job.destination) setTimeout(() => {
@@ -3303,8 +3356,10 @@ SOFTWARE. */
   for (const event of ['mousedown', 'click', 'keydown']) window.addEventListener(event, deferSwitch, options)
 
   function intercept(e) {
-    if (!on || replay || host.contains(e.target) || !activeBox?.contains(e.target)) return
-    const el = activeBox.querySelector(editor)
+    if (!on || replay || host.contains(e.target)) return
+    const box = t3 ? e.target.closest?.(composer) : activeBox
+    if (!box?.contains(e.target) || box.closest(inactive)) return
+    const el = box.querySelector(editor)
     if (!el) return
     let button
     if (e.type === 'keydown') {
@@ -3313,12 +3368,16 @@ SOFTWARE. */
       button = e.target.closest('button,[role=button]')
       if (!isSendButton(button)) return
     }
+    if (t3 && !sending && (box !== activeBox || thread !== threadKey())) {
+      tick(box)
+      if (box !== activeBox) return
+    }
     const value = read(el)
     const hasWidget = !!el.querySelector(widget)
     const source = hasWidget ? editableText(el).map(n => n.data).join('\n⟦P⟧\n') : value
     if (!sending && (!value || (hasWidget ? !source : /^[/@]/.test(value)) ||
         (!replyEn.checked && !needsEnTranslation(source)) ||
-        draft && draft.el === el && draft.after === value && draft.valid && intact(el, draft.widgets))) {
+        draft && draft.el === el && draft.side === paneId(box) && draft.after === value && draft.valid && intact(el, draft.widgets))) {
       if (!sending && value) {
         baseline = false
         lastSendAt = Date.now()
@@ -3327,7 +3386,7 @@ SOFTWARE. */
           if (isChatThread(thread) && !isDraftRoute(thread)) saveView(thread)
         }
         status.textContent = ''
-        if (on && mode.value !== 'manual' && isChatThread(thread) && !isDraftRoute(thread)) postStore({type: 'watch', thread})
+        watchComposer(box)
       }
       return
     }
@@ -3348,6 +3407,7 @@ SOFTWARE. */
   let tail = null
   const remembered = new Map()
   const pendingEmpty = new WeakSet()
+  let visiblePanes = new Set()
   function nodeKey(node, message) {
     const kind = nodeMeta.get(node)?.kind
     if (kind === 'qa' || kind === 'subagent' || kind === 'thinking') {
@@ -3371,8 +3431,9 @@ SOFTWARE. */
     const active = new Set(nodes)
     const parsed = nodes.map(n => {
       const prev = rows.get(n)
-      if (prev && !prev.changedDOM && !prev.observer.takeRecords().length) return {node: n, fast: prev, id: prev.id}
-      return {node: n, prev}
+      const side = paneId(n)
+      if (prev && prev.side === side && !prev.changedDOM && !prev.observer.takeRecords().length) return {node: n, fast: prev, id: prev.id}
+      return {node: n, prev, side}
     })
     // Pre-compute message for hash-keyed nodes so keys/anchor/lastSeenIdx hash the exact same prose as seenIds/tail.
     const usedKeys = new Map()
@@ -3384,7 +3445,7 @@ SOFTWARE. */
       const kind = nodeMeta.get(item.node)?.kind
       const needsHash = kind === 'qa' || kind === 'subagent' || kind === 'thinking' || (!item.node.dataset.messageId && !item.node.closest('[data-step-index]'))
       if (needsHash) item.preMsg = answer(item.node)
-      const base = nodeKey(item.node, item.preMsg || null)
+      const base = (item.side ? 'side:' + item.side + ':' : '') + nodeKey(item.node, item.preMsg || null)
       const seenCount = usedKeys.get(base) || 0
       usedKeys.set(base, seenCount + 1)
       return seenCount && (kind === 'qa' || kind === 'subagent' || kind === 'thinking') ? `${base}#${seenCount}` : base
@@ -3457,7 +3518,8 @@ SOFTWARE. */
       const unseenOnKnown = isReply && baseline && knownThread && (refAnchor >= 0 ? i > refAnchor : hadNoSeen) && !seenIds.has(id)
       const fresh = unseenOnKnown || (!baseline && (wasEmpty || !!prev || (old ? old !== message.text :
         (isReply ? (refAnchor >= 0 ? i > refAnchor : hadNoSeen) : true))))
-      const row = addRow(message, fresh, id)
+      const row = addRow(message, fresh && (!item.side || visiblePanes.has(item.side)), id)
+      row.side = item.side
       row.final = isReply ? (t3 ? node.classList.contains('pb-4') : i === lastReplyIdx) : true
       if (unseenOnKnown && (row.final || i < nodes.length - 1)) row.changed = 0
       if (remembered.size >= 300) remembered.delete(remembered.keys().next().value)
@@ -3471,6 +3533,7 @@ SOFTWARE. */
       if (!restoreCached(row, message)) hydrateFromDisk(row, message)
       dirty = true
     })
+    if (t3) visiblePanes = new Set([...document.querySelectorAll(sidePane)].filter(p => !p.closest(inactive)).map(paneId))
     if (lastRenderedId && (!tail || (!knownThread && baseline) || refAnchor >= 0 || seenIds.size === 0)) tail = lastRenderedId
     if (sawNew && keys.length && isChatThread(thread) && !isDraftRoute(thread)) saveView(thread)
     // Stay in baseline while empty (no rendered messages yet) or still hydrating chunks; clear after 900ms stable (or on user send).
@@ -3492,20 +3555,62 @@ SOFTWARE. */
   }
   $('#actions').addEventListener('scroll', positionMenus, {passive:true})
   let lastBubbleKey = ''
-  function positionBar() {
-    if (!activeBox || !host.isConnected) return
-    const r = activeBox.getBoundingClientRect()
-    const right = r.right + 56 <= innerWidth, left = !right && r.left >= 56
+  function syncLaunchers(boxes) {
+    let changed = false
+    for (const [box, {mount}] of extraLaunchers) {
+      if (box !== activeBox && boxes.includes(box)) continue
+      mount.remove()
+      sizeObserver.unobserve(box)
+      extraLaunchers.delete(box)
+      changed = true
+    }
+    for (const box of boxes) {
+      if (box === activeBox || extraLaunchers.has(box)) continue
+      const mount = document.createElement('div')
+      mount.dataset.chatLauncher = ''
+      mount.composer = box
+      const root = mount.attachShadow({mode: 'closed'})
+      const section = document.createElement('section')
+      section.className = 'bar collapsed'
+      section.innerHTML = launcher
+      const button = section.querySelector('button')
+      button.removeAttribute('aria-controls')
+      button.onclick = () => {
+        tick(box)
+        if (activeBox !== box) return
+        if (collapsed) collapse.click()
+        collapse.focus({preventScroll: true})
+      }
+      root.append(ui.querySelector('style').cloneNode(true), section)
+      tooltips(root)
+      extraLaunchers.set(box, {mount, section, button})
+      document.body.append(mount)
+      sizeObserver.observe(box)
+      changed = true
+    }
+    if (changed) renderBar()
+  }
+
+  function positionLauncher(box, mount, section) {
+    const r = box.getBoundingClientRect()
+    const bounds = extraLaunchers.size && box.closest(sidePane + ',[data-chat-column]')?.getBoundingClientRect()
+    const right = r.right + 56 <= (bounds?.right ?? innerWidth), left = !right && r.left >= (bounds?.left ?? 0) + 56
     const x = right ? r.right + 8 : left ? r.left - 48 : Math.max(8, Math.min(innerWidth-48, r.right-44))
     const compact = !right && !left && r.top < 156 && r.bottom + 56 > innerHeight
     const y = right || left ? r.bottom - 44 : r.top >= 156 ? r.top - 48 : r.bottom + 8
     const top = compact ? Math.max(0, Math.floor(r.top)-32) : Math.min(innerHeight-48, Math.max(108, Math.round(y)))
     const style = `left:${Math.round(x)}px;top:${top}px;--space:${top-56}px`
-    if (host.getAttribute('style') !== style) {
-      host.setAttribute('style', style)
-      bar.dataset.compact = String(compact)
-      positionMenus()
+    if (mount.getAttribute('style') !== style) {
+      mount.setAttribute('style', style)
+      section.dataset.compact = String(compact)
+      if (mount === host) positionMenus()
     }
+    return r
+  }
+  function positionBar() {
+    if (!activeBox || !host.isConnected) return
+    for (const [box, {mount, section}] of extraLaunchers) positionLauncher(box, mount, section)
+    const r = positionLauncher(activeBox, host, bar)
     const statusText = status.textContent
     const tipInBar = tipTarget?.getRootNode() === ui
     const bubbleKey = `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.right)},${Math.round(r.bottom)},${innerWidth}x${innerHeight}|${collapsed}|${statusText}|${tipInBar ? (tipTarget.id + ':' + tip.textContent) : ''}`
@@ -3518,7 +3623,7 @@ SOFTWARE. */
   const sizeObserver = new ResizeObserver(positionBar)
   window.addEventListener('resize', () => { positionBar(); hideSelection() }, {signal:events.signal})
   let firstRun = initial?.appState === null
-  function tick() {
+  function tick(preferred) {
     if (events.signal.aborted) return
     lastTickAt = Date.now()
     if (document.documentElement.dataset.chatTranslateEpoch !== instanceEpoch) {
@@ -3527,10 +3632,20 @@ SOFTWARE. */
     }
     const next = threadKey()
     const chatRoute = isChatThread(next)
-    const boxes = chatRoute ? Array.from(document.querySelectorAll(composer)).filter(b => b.querySelector(editor) && b.getClientRects().length) : []
-    const box = boxes.find(b => b.contains(document.activeElement)) || boxes.find(b => b === activeBox) || boxes[0]
+    const boxes = chatRoute ? Array.from(document.querySelectorAll(composer)).filter(b => b.querySelector(editor) && !b.closest(inactive) && b.getClientRects().length) : []
+    const box = (sending && boxes.includes(activeBox) && activeBox) || boxes.find(b => b === preferred) ||
+      boxes.find(b => b.contains(document.activeElement)) || boxes.find(b => b === activeBox) || boxes[0]
     const threadChanged = next !== thread
-    if (box !== activeBox || threadChanged) {
+    if (t3 && !threadChanged && box && activeBox && box !== activeBox && !sending) {
+      if (draft) parkedDrafts.set(activeBox, draft)
+      sizeObserver.unobserve(activeBox)
+      activeBox = box
+      draft = parkedDrafts.get(box)
+      parkedDrafts.delete(box)
+      status.textContent = draft ? tr('draftReady') : ''
+      closeBar()
+      renderBar()
+    } else if (box !== activeBox || threadChanged) {
       const prevThread = thread
       const fromDraftToNew = threadChanged && isDraftRoute(thread) && !isDraftRoute(next) && (Date.now() - lastSendAt < 15000)
       if (threadChanged) {
@@ -3551,6 +3666,8 @@ SOFTWARE. */
         if (on && mode.value !== 'manual' && isChatThread(thread)) postStore({type: 'watch', thread})
       } else {
         draft = null
+        parkedDrafts = new WeakMap()
+        visiblePanes.clear()
         reset(true)
         if (fromDraftToNew) {
           baseline = false
@@ -3563,16 +3680,24 @@ SOFTWARE. */
     } else if (route !== location.href) {
       route = location.href
     }
-    if (!box || !chatRoute) return
+    if (t3) syncLaunchers(boxes)
+    if (!box || !chatRoute) {
+      if (t3 && on && chatRoute && document.querySelector('[data-subagent-panel-row],[data-side-chat-pane],[role=dialog] section[aria-label] > h3 + p.whitespace-pre-wrap')) scan()
+      return
+    }
     if (!host.isConnected) {
       document.getElementById(host.id)?.remove()
       document.body.append(host)
-      sizeObserver.observe(box)
       sizeObserver.observe(status)
       if (firstRun) { firstRun = false; openSettings('help', true) }
     }
+    sizeObserver.observe(box)
     positionBar()
-    if (draft && !sending && read(draft.el) !== draft.after) { draft = null; render() }
+    if (draft && !sending && (!box.contains(draft.el) || paneId(box) !== draft.side || read(draft.el) !== draft.after)) {
+      draft = null
+      status.textContent = ''
+      render()
+    }
     if (on) scan()
   }
 
@@ -3593,6 +3718,8 @@ SOFTWARE. */
     if (settleTimer) { clearTimeout(settleTimer); settleTimer = null }
     reset(true)
     sizeObserver.disconnect()
+    for (const {mount} of extraLaunchers.values()) mount.remove()
+    extraLaunchers.clear()
     events.abort()
     clearInterval(timer)
     refreshLayers(true)
