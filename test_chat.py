@@ -2429,7 +2429,7 @@ class Chat(unittest.TestCase):
             page.locator('#dd-menu-mode [data-value="auto"]').click()
             page.wait_for_timeout(1200)
             self.assertEqual(page.evaluate("window.calls"), [])
-            # Expanding a T3 Code reasoning row (data-v2-item-type="reasoning") after baseline must NOT auto-translate when thinkMode is 'click'.
+            # Expanding a T3 Code reasoning row (single data-v2-item-type="reasoning" OR grouped Dm text panel without wrapper attrs) must NOT auto-translate when thinkMode is 'click'.
             page.evaluate("""() => {
               const row = document.createElement('div');
               row.className = 'group/timeline-row';
@@ -2437,10 +2437,16 @@ class Chat(unittest.TestCase):
               row.dataset.v2ItemType = 'reasoning';
               row.innerHTML = '<p><span>Thought</span></p><div id="t3-expanded-thought" class="chat-markdown text-foreground"><p>Expanded reasoning body should stay English until clicked.</p></div>';
               document.querySelector('[data-chat-column]').insertBefore(row, document.querySelector('form'));
+              const grouped = document.createElement('div');
+              grouped.className = 'cursor-auto ms-7 flex max-h-96 flex-col gap-3 overflow-auto px-0.5 py-1 select-text';
+              grouped.innerHTML = '<div id="t3-grouped-thought" class="chat-markdown text-foreground"><p>Grouped expanded thought without data-v2-item-type must stay idle.</p></div>';
+              document.querySelector('[data-chat-column]').insertBefore(grouped, document.querySelector('form'));
             }""")
             page.wait_for_timeout(1200)
             self.assertEqual(page.evaluate("window.calls"), [])
             self.assertEqual(page.locator('#t3-expanded-thought [data-chat-fa]').count(), 0)
+            self.assertEqual(page.locator('#t3-grouped-thought [data-chat-fa]').count(), 0)
+            self.assertEqual(page.locator('#t3-grouped-thought [data-chat-translate] button').get_attribute('data-state'), 'idle')
             # Translate button is placed outside the outer <button class="group/live-work"> (never nested inside a button).
             btn = page.locator('button.group\\/live-work + [data-chat-translate] button')
             btn.wait_for(timeout=2000)

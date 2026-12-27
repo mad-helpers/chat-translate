@@ -2367,7 +2367,8 @@ SOFTWARE. */
     if (!el) return false
     if (el.closest(thinkExplicitSel)) return true
     if (t3) {
-      if (el.closest('[data-v2-item-type="reasoning"],[class*="group/live-work"]')) return true
+      // Dm(kind="text") is rendered solely by T3 Code's reasoning block (including grouped Thought expansions without data-v2-item-type).
+      if (el.closest('[data-v2-item-type="reasoning"],[class*="group/live-work"],div.cursor-auto.ms-7.max-h-96.overflow-auto')) return true
       const row = el.closest('[class*="group/timeline-row"],[data-work-entry-id]')
       if (row && !el.closest(reply)) {
         if (el.closest('.text-secondary-label,[class*="line-clamp"],.truncate')) return true
