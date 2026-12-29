@@ -225,6 +225,8 @@
     [data-chat-rtl="1"][data-chat-dir] code,[data-chat-rtl="1"][data-chat-dir] kbd,[data-chat-rtl="1"][data-chat-dir] samp{unicode-bidi:isolate !important;direction:ltr !important;margin-inline:2px}
     [data-chat-rtl="1"][data-chat-dir] strong,[data-chat-rtl="1"][data-chat-dir] b,[data-chat-rtl="1"][data-chat-dir] em,[data-chat-rtl="1"][data-chat-dir] i{unicode-bidi:normal !important}
     [data-chat-rtl="1"][data-chat-dir] pre{direction:ltr !important;text-align:left !important;unicode-bidi:isolate !important;line-height:1.5 !important}
+    [data-chat-fa]:not([data-chat-rtl="1"]):not(span):not(button):not(label),[data-chat-dir][data-chat-rtl="0"]:not(span):not(button):not(label){direction:ltr !important;unicode-bidi:isolate !important;text-align:left !important}${t3 ? '' : `
+    :is(.prose,.markdown-body,.leading-relaxed,[data-testid="chat-message"],[data-testid="agent-response"]) :is(p,li,h1,h2,h3,h4,h5,h6,blockquote,ul,ol)[dir="ltr"]:not([data-chat-rtl="1"]):not([data-chat-rtl-container]){direction:ltr !important;unicode-bidi:isolate !important;text-align:left !important}`}
   `
   document.head.append(rtlStyle)
 
@@ -2707,6 +2709,16 @@ SOFTWARE. */
             child.style.textAlign = 'left'
             child.style.lineHeight = 'normal'
           }
+        }
+      } else if (show && !isRtl && entry.items.some(it => it.nodes || it.anchor) && el.dataset.chatDir === undefined) {
+        el.dataset.chatDir = el.getAttribute('dir') || ''
+        el.dataset.chatRtl = '0'
+        el.dataset.chatAlign = el.style.textAlign || ''
+        el.dir = 'ltr'
+        el.style.setProperty('direction', 'ltr', 'important')
+        el.style.setProperty('unicode-bidi', 'isolate', 'important')
+        if (!el.closest('button,label,a,[role=button],[role=radio],[role=option],[role=checkbox]')) {
+          el.style.setProperty('text-align', 'left', 'important')
         }
       }
       for (const item of entry.items) {

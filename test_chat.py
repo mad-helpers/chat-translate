@@ -3146,6 +3146,121 @@ class Chat(unittest.TestCase):
             self.assertEqual(page.evaluate("window.calls.length"), 1)
             browser.close()
 
+    def test_antigravity_aqm_ltr_alignment(self):
+        script = Path("chat.js").read_text(encoding="utf8").replace("mode: 'closed'", "mode: 'open'")
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            ag = browser.new_page(viewport={"width": 1000, "height": 700})
+            ag.set_content("""<div data-testid="conversation-view">
+              <div data-testid="agent-response" id="resp-en">
+                <div class="text-base leading-relaxed select-text">
+                  <p id="en-plain" dir="ltr" data-aqm-dir="1">Build succeeded with zero warnings.</p>
+                  <p id="en-inline" dir="ltr" data-aqm-dir="1">Updated <code>bridge.py</code> successfully.</p>
+                  <ul dir="ltr" data-aqm-dir="1"><li id="en-li" dir="ltr" data-aqm-dir="1">All tests passed.</li></ul>
+                  <p id="fa-orig" dir="rtl" data-aqm-dir="1">این پاراگراف فارسی باید راست‌چین بماند.</p>
+                </div>
+              </div>
+              <div data-testid="agent-input-box"><div data-lexical-editor="true" aria-label="Message input" contenteditable="true"></div></div>
+            </div>""")
+            ag.evaluate("""() => {
+              window.chatStore = raw => {
+                const m = JSON.parse(raw);
+                if (m.type === 'lookup') chatStoreResult([m.id, {}]);
+              };
+              window.translateText = raw => {
+                const [id, prov, dir, body] = JSON.parse(raw);
+                const out = body.split('\\n⟦P⟧\\n').map(p => dir === 'fa' ? p.replace('Build succeeded with zero warnings.', 'بیلد بدون هشدار موفق بود.').replace('Updated ', 'به‌روز شد ').replace(' successfully.', ' با موفقیت.').replace('All tests passed.', 'همهٔ تست‌ها پاس شد.') : 'Translated English: ' + p).join('\\n⟦P⟧\\n');
+                setTimeout(() => chatResult(id, out, ''), 10);
+              };
+            }""")
+            ag.evaluate('models=>(' + script + ')("Antigravity",models,{appState:{on:true,provider:"Antigravity",mode:"manual",targetLang:"fa"}})', MODELS)
+            # Inject Account Switcher (AQM) forceRTL stylesheet AFTER chat.js initializes, matching live DOM order.
+            ag.evaluate("""() => {
+              const s = document.createElement('style');
+              s.id = 'aqm-rtl-engine-style';
+              s.textContent = `
+                .prose p, .prose li, .prose h1, .prose h2, .prose h3, .prose h4, .prose blockquote,
+                [data-testid="chat-message"] p, [data-testid="chat-message"] li,
+                .markdown-body p, .markdown-body li,
+                .leading-relaxed p, .leading-relaxed li {
+                  direction: rtl !important;
+                  text-align: right !important;
+                  unicode-bidi: isolate !important;
+                }
+              `;
+              document.head.appendChild(s);
+            }""")
+            # Original English blocks with dir="ltr" must stay left-aligned LTR, while Persian stays right-aligned RTL.
+            styles = ag.evaluate("""() => {
+              const pick = id => { const cs = getComputedStyle(document.getElementById(id)); return [cs.direction, cs.textAlign]; };
+              return {plain: pick('en-plain'), inline: pick('en-inline'), li: pick('en-li'), fa: pick('fa-orig')};
+            }""")
+            self.assertEqual(styles["plain"], ["ltr", "left"])
+            self.assertEqual(styles["inline"], ["ltr", "left"])
+            self.assertEqual(styles["li"], ["ltr", "left"])
+            self.assertEqual(styles["fa"], ["rtl", "right"])
+            # Translating to Persian must flip translated blocks to RTL, and Show Original must restore LTR left alignment.
+            ag.locator('#resp-en [data-chat-translate] button').click()
+            ag.wait_for_function("() => document.querySelector('#resp-en [data-chat-fa]')", timeout=3000)
+            tr_styles = ag.evaluate("""() => {
+              const faLayer = document.querySelector('#resp-en p[data-chat-fa]');
+              const inlineEl = document.getElementById('en-inline');
+              return {
+                layer: [getComputedStyle(faLayer).direction, getComputedStyle(faLayer).textAlign],
+                inline: [getComputedStyle(inlineEl).direction, getComputedStyle(inlineEl).textAlign],
+              };
+            }""")
+            self.assertEqual(tr_styles["layer"], ["rtl", "right"])
+            self.assertEqual(tr_styles["inline"], ["rtl", "right"])
+            ag.locator('#resp-en [data-chat-translate] button').click()
+            ag.wait_for_function("() => !document.querySelector('#resp-en [data-chat-fa]')", timeout=3000)
+            restored = ag.evaluate("""() => {
+              const pick = id => { const cs = getComputedStyle(document.getElementById(id)); return [cs.direction, cs.textAlign]; };
+              return {plain: pick('en-plain'), inline: pick('en-inline'), li: pick('en-li')};
+            }""")
+            self.assertEqual(restored["plain"], ["ltr", "left"])
+            self.assertEqual(restored["inline"], ["ltr", "left"])
+            self.assertEqual(restored["li"], ["ltr", "left"])
+            # Translating into an LTR targetLang (e.g. Spanish) must left-align both plain and inline blocks even over AQM forceRTL.
+            ag.set_content("""<div data-testid="conversation-view">
+              <div data-testid="agent-response" id="resp-ltr">
+                <div class="text-base leading-relaxed select-text">
+                  <p id="ltr-plain" dir="rtl" data-aqm-dir="1">Build completed cleanly.</p>
+                  <p id="ltr-inline" dir="rtl" data-aqm-dir="1">File <code>chat.js</code> was fixed.</p>
+                </div>
+              </div>
+              <div data-testid="agent-input-box"><div data-lexical-editor="true" aria-label="Message input" contenteditable="true"></div></div>
+            </div>""")
+            ag.evaluate("""() => {
+              window.chatStore = raw => { const m = JSON.parse(raw); if (m.type === 'lookup') chatStoreResult([m.id, {}]); };
+              window.translateText = raw => {
+                const [id, prov, dir, body] = JSON.parse(raw);
+                const out = body.split('\\n⟦P⟧\\n').map(p => p.includes('⟦B⟧') ? 'El archivo ⟦B⟧ fue corregido.' : 'La compilación terminó bien.').join('\\n⟦P⟧\\n');
+                setTimeout(() => chatResult(id, out, ''), 10);
+              };
+            }""")
+            ag.evaluate('models=>(' + script + ')("Antigravity",models,{appState:{on:true,provider:"Antigravity",mode:"manual",targetLang:"es"}})', MODELS)
+            ag.evaluate("""() => {
+              const s = document.createElement('style');
+              s.id = 'aqm-rtl-engine-style';
+              s.textContent = `.leading-relaxed p, .leading-relaxed li { direction: rtl !important; text-align: right !important; unicode-bidi: isolate !important; }`;
+              document.head.appendChild(s);
+            }""")
+            ag.locator('#resp-ltr [data-chat-translate] button').click()
+            ag.wait_for_function("() => document.querySelector('#resp-ltr [data-chat-fa]')", timeout=3000)
+            ltr_tr = ag.evaluate("""() => {
+              const plainLayer = document.querySelector('#resp-ltr p[data-chat-fa]');
+              const inlineEl = document.getElementById('ltr-inline');
+              return {
+                layer: [getComputedStyle(plainLayer).direction, getComputedStyle(plainLayer).textAlign],
+                inline: [getComputedStyle(inlineEl).direction, getComputedStyle(inlineEl).textAlign],
+              };
+            }""")
+            self.assertEqual(ltr_tr["layer"], ["ltr", "left"])
+            self.assertEqual(ltr_tr["inline"], ["ltr", "left"])
+            ag.close()
+            browser.close()
+
 
 if __name__ == "__main__":
     unittest.main()
