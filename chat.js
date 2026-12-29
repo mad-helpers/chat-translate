@@ -2997,7 +2997,7 @@ SOFTWARE. */
     const queuedRows = [...rows.values()].filter(r =>
       r.state === 'queued' && r.node.isConnected &&
       !r.node.closest('[aria-busy=true],[data-streaming=true]') && !r.node.querySelector('[data-streaming=true]'))
-    const settleMs = r => r.kind === 'qa' ? 200 : r.kind === 'thinking' ? 950 : (t3 && !r.final && !r.manual) ? 950 : 350
+    const settleMs = r => r.kind === 'qa' ? 120 : r.kind === 'thinking' ? 700 : (t3 && !r.final && !r.manual) ? 600 : (t3 && r.final) ? 120 : 200
     const candidates = queuedRows.filter(r => r.manual || now - r.changed >= settleMs(r))
     if (!candidates.length) {
       if (queuedRows.length && !settleTimer) {
@@ -3691,10 +3691,10 @@ SOFTWARE. */
     if (e.detail !== instanceEpoch) globalThis.removeChatTranslate?.()
   }, {signal: events.signal})
   globalThis.chatTranslationTick = () => {
-    if (on && (document.hidden || !document.hasFocus() || Date.now() - lastTickAt >= 1800)) tick()
+    if (on && (document.hidden || !document.hasFocus() || Date.now() - lastTickAt >= 900)) tick()
   }
   document.addEventListener('visibilitychange', tick, options)
-  const timer = setInterval(tick, 600)
+  const timer = setInterval(tick, 300)
   globalThis.removeChatTranslate = () => {
     on = false
     if (settleTimer) { clearTimeout(settleTimer); settleTimer = null }

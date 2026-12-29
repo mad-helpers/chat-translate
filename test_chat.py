@@ -96,11 +96,15 @@ class Chat(unittest.TestCase):
             with patch.object(tr_mod._agy_workers["fa"], "ask") as ask:
                 tr_mod.cli("Antigravity", "sample")
                 ask.assert_called_once_with("sample", model="gemini-neon-high", lang="fa", effort="high")
-            with patch("translate.subprocess.run") as cmd:
-                cmd.return_value = SimpleNamespace(returncode=0,stdout=b'{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}')
+            with patch.object(tr_mod._codex_workers["fa"], "ask") as ask:
                 tr_mod.cli("Codex", "sample")
+                ask.assert_called_once_with("sample", model="example", lang="fa", effort="high")
+            with patch("translate.subprocess.run") as cmd:
+                cmd.return_value = SimpleNamespace(returncode=0, stdout=b'{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}')
+                tr_mod._codex_exec("sample", "example", "high")
                 self.assertIn('model_reasoning_effort="high"', cmd.call_args.args[0])
                 self.assertIn("example", cmd.call_args.args[0])
+                self.assertEqual(cmd.call_args.kwargs["cwd"], str(tr_mod.PRIVATE / "worker_cwd"))
             worker = tr_mod._AgyWorker()
             worker._proc = SimpleNamespace(poll=lambda: None)
             worker._model, worker._lang, worker._effort = "gemini-neon-high", "fa", "low"
@@ -376,7 +380,7 @@ class Chat(unittest.TestCase):
             run.return_value.returncode = 0
             run.return_value.stdout = b'{"type":"turn.failed","error":"internal detail"}'
             with self.assertRaisesRegex(ValueError, "CLI"):
-                tr_mod.cli("Codex", "example")
+                tr_mod._codex_exec("example", "gpt-6-luna", "low")
         with patch("translate.api", return_value="Read ZXQ3QXZ ZXQ2QXZ Edit ZXQ1QXZ"):
             with self.assertRaisesRegex(ValueError, "tokens"):
                 translate("OpenRouter", "en", "بخوان app.py\n⟦P⟧\nتغییر بده test.py")
@@ -553,6 +557,246 @@ class Chat(unittest.TestCase):
         worker._proc = None
         self.assertEqual(text, "سلام")
         self.assertEqual(usage["input_tokens"], 10)
+
+    def test_codex_worker_lifecycle_lanes_and_fallback(self):
+        import queue as py_queue
+        from io import BytesIO
+
+        # 1. Separate warm lanes for en/fa and prewarm_provider("Codex").
+        self.assertIsNot(tr_mod._codex_workers["en"], tr_mod._codex_workers["fa"])
+        with patch.object(tr_mod._codex_workers["en"], "prewarm") as p_en, \
+                patch.object(tr_mod._codex_workers["fa"], "prewarm") as p_fa:
+            tr_mod.prewarm_provider("Codex")
+            p_en.assert_called_once()
+            p_fa.assert_called_once()
+
+        # 2. Fake JSON-RPC app-server verifying reuse, sandbox flags, server-request rejection, rotation & auth error.
+        sent_rpcs = []
+        server_state = {"threads": 0, "turns": 0, "mode": "ok", "popens": 0}
+
+        class FakeStdIn:
+            def __init__(self, out_q):
+                self._q = out_q
+                self.closed = False
+
+            def write(self, data):
+                if self.closed or server_state["mode"] == "dead_pipe":
+                    raise OSError("broken pipe")
+                msg = json.loads(data.decode("utf8"))
+                sent_rpcs.append(msg)
+                m = msg.get("method")
+                rid = msg.get("id")
+                if m == "initialize":
+                    self._q.put({"jsonrpc": "2.0", "id": rid, "result": {"userAgent": "codex"}})
+                elif m == "thread/start":
+                    server_state["threads"] += 1
+                    tid = f"thr-{server_state['threads']}"
+                    self._q.put({"jsonrpc": "2.0", "id": rid, "result": {"thread": {"id": tid}}})
+                elif m == "thread/unsubscribe":
+                    self._q.put({"jsonrpc": "2.0", "id": rid, "result": {}})
+                elif m == "turn/start":
+                    server_state["turns"] += 1
+                    tid = msg["params"]["threadId"]
+                    turn_id = f"turn-{server_state['turns']}"
+                    self._q.put({"jsonrpc": "2.0", "id": rid, "result": {"turn": {"id": turn_id}}})
+                    if server_state["mode"] == "auth_err":
+                        self._q.put({"method": "turn/completed", "params": {
+                            "threadId": tid,
+                            "turn": {"id": turn_id, "status": "failed", "error": {"codexErrorInfo": "unauthorized", "message": "401"}}
+                        }})
+                        return
+                    if server_state["mode"] == "empty_turn":
+                        self._q.put({"method": "turn/completed", "params": {
+                            "threadId": tid, "turn": {"id": turn_id, "status": "completed"}
+                        }})
+                        return
+                    # Inject an unexpected server request to verify non-deadlocking -32601 rejection.
+                    self._q.put({"jsonrpc": "2.0", "id": 777, "method": "item/approval", "params": {}})
+                    self._q.put({"method": "thread/tokenUsage/updated", "params": {
+                        "threadId": tid,
+                        "tokenUsage": {"last": {"inputTokens": 12000, "cachedInputTokens": 11500, "outputTokens": 24}}
+                    }})
+                    self._q.put({"method": "item/completed", "params": {
+                        "threadId": tid, "item": {"type": "agentMessage", "text": "سلام دنیا"}
+                    }})
+                    self._q.put({"method": "turn/completed", "params": {
+                        "threadId": tid, "turn": {"id": turn_id, "status": "completed"}
+                    }})
+
+            def flush(self):
+                pass
+
+            def close(self):
+                self.closed = True
+
+        class FakeProc:
+            def __init__(self, args, **kwargs):
+                server_state["popens"] += 1
+                self.args = args
+                self.kwargs = kwargs
+                self.out_q = py_queue.Queue()
+                self.stdin = FakeStdIn(self.out_q)
+                self.stdout = self
+                self.stderr = BytesIO(b"")
+                self._dead = False
+
+            def readline(self):
+                if self._dead:
+                    return b""
+                item = self.out_q.get()
+                if item is None:
+                    return b""
+                return (json.dumps(item) + "\n").encode("utf8")
+
+            def poll(self):
+                return 0 if self._dead else None
+
+            def kill(self):
+                self._dead = True
+                self.out_q.put(None)
+
+            def wait(self, timeout=3):
+                return 0
+
+        worker = tr_mod._CodexWorker("fa")
+        auth_stamp = [("s1", 1)]
+        with patch("translate.subprocess.Popen", side_effect=lambda *a, **kw: FakeProc(*a, **kw)) as popen, \
+                patch.object(tr_mod, "_active_codex_auth_stamp", side_effect=lambda: auth_stamp[0]):
+            t1, u1 = worker.ask("hello", model="gpt-6-luna", lang="fa", effort="low")
+            t2, u2 = worker.ask("hello again", model="gpt-6-luna", lang="fa", effort="low")
+            self.assertEqual((t1, t2), ("سلام دنیا", "سلام دنیا"))
+            self.assertEqual((u1["input_tokens"], u1["cached_tokens"], u1["output_tokens"]), (12000, 11500, 24))
+            self.assertEqual(server_state["popens"], 1)
+            self.assertEqual(server_state["threads"], 1)
+            # Verify sandbox flags & rejection of server request id=777.
+            spawn_args = popen.call_args.args[0]
+            self.assertIn("app-server", spawn_args)
+            self.assertIn("--enable", spawn_args)
+            self.assertIn("skip_host_skill_discovery", spawn_args)
+            ts_call = next(r for r in sent_rpcs if r.get("method") == "thread/start")
+            self.assertEqual((ts_call["params"]["ephemeral"], ts_call["params"]["sandbox"], ts_call["params"]["approvalPolicy"]),
+                             (True, "read-only", "never"))
+            self.assertTrue(any(r.get("id") == 777 and r.get("error", {}).get("code") == -32601 for r in sent_rpcs))
+
+            # Effort change rotates thread WITHOUT respawning app-server process!
+            worker.ask("effort change", model="gpt-6-luna", lang="fa", effort="")
+            self.assertEqual(server_state["popens"], 1)
+            self.assertEqual(server_state["threads"], 2)
+            last_turn = [r for r in sent_rpcs if r.get("method") == "turn/start"][-1]
+            self.assertNotIn("effort", last_turn["params"])
+
+            # Auth stamp change forces full process restart.
+            auth_stamp[0] = ("s2", 2)
+            worker.ask("after relogin", model="gpt-6-luna", lang="fa", effort="low")
+            self.assertEqual(server_state["popens"], 2)
+
+            # Broken pipe on warm worker recovers cleanly once.
+            server_state["mode"] = "dead_pipe"
+            orig_start = worker._start_proc_locked
+            def recover_proc(cwd):
+                server_state["mode"] = "ok"
+                return orig_start(cwd)
+            with patch.object(worker, "_start_proc_locked", side_effect=recover_proc):
+                t3, _ = worker.ask("recover", model="gpt-6-luna", lang="fa", effort="low")
+                self.assertEqual(t3, "سلام دنیا")
+
+            # Unauthorized turn maps to ValueError("auth") and closes worker.
+            server_state["mode"] = "auth_err"
+            with self.assertRaisesRegex(ValueError, "auth"):
+                worker.ask("need login", model="gpt-6-luna", lang="fa", effort="low")
+            self.assertIsNone(worker._proc)
+
+            # Completed turn with no agentMessage raises ValueError("CLI").
+            server_state["mode"] = "empty_turn"
+            with self.assertRaisesRegex(ValueError, "CLI"):
+                worker.ask("empty", model="gpt-6-luna", lang="fa", effort="low")
+        worker.close()
+
+        # 3. Unsupported app-server binary falls back cleanly to _codex_exec.
+        fb_worker = tr_mod._CodexWorker("en")
+        with patch("translate.subprocess.Popen", side_effect=OSError("no app-server")), \
+                patch("translate._codex_exec", return_value=("Check file", {"model": "gpt-6-luna", "effort": "low"})) as fb:
+            out, _ = fb_worker.ask("بررسی کن", model="gpt-6-luna", lang="en", effort="low")
+            self.assertEqual(out, "Check file")
+            self.assertTrue(fb_worker._use_exec)
+            fb.assert_called_once_with("بررسی کن", "gpt-6-luna", "low")
+
+    def test_agy_worker_isolated_home_and_proactive_rotation(self):
+        from io import BytesIO
+        fake_user = tr_mod.PRIVATE / "real_home"
+        cfg_dir = fake_user / ".gemini" / "antigravity-cli"
+        cfg_dir.mkdir(parents=True)
+        (cfg_dir / "settings.json").write_text('\ufeff{"useG1Credits": true, "ignoredSecret": "nope"}', encoding="utf-8")
+
+        worker = tr_mod._AgyWorker("en")
+        fake_proc = SimpleNamespace(
+            stdin=BytesIO(),
+            stdout=BytesIO((json.dumps({"event": "result", "result": {"response": "ok", "usage": {"input_tokens": 100, "cache_read_tokens": 0, "output_tokens": 5}}}) + "\n").encode()),
+            stderr=BytesIO(b""),
+            poll=lambda: None,
+            kill=lambda: None,
+            wait=lambda timeout=3: None,
+        )
+        with patch("translate.Path.home", return_value=fake_user), \
+                patch.object(tr_mod, "_active_agy_cred_stamp", return_value=None), \
+                patch("translate.subprocess.Popen", return_value=fake_proc) as popen:
+            worker._ensure_locked("gemini-helium-low", lang="en", effort="")
+            env = popen.call_args.kwargs["env"]
+            self.assertEqual(env["USERPROFILE"], str(tr_mod.PRIVATE / "worker_home" / "en"))
+            self.assertEqual(env["HOME"], str(tr_mod.PRIVATE / "worker_home" / "en"))
+            args = popen.call_args.args[0]
+            settings = json.loads(args[args.index("--settings") + 1])
+            self.assertTrue(settings["useG1Credits"])
+            self.assertNotIn("ignoredSecret", settings)
+            self.assertIn("command(*)", settings["permissions"]["deny"])
+            # Reaching MAX_TURNS on a warm session schedules proactive background prewarm after returning.
+            worker._turns = tr_mod._AgyWorker.MAX_TURNS - 1
+            worker._last_input = (100, 10000)
+            with patch.object(worker, "prewarm") as prewarm:
+                out, _ = worker.ask("hi", model="gemini-helium-low", lang="en", effort="")
+                self.assertEqual(out, "ok")
+                prewarm.assert_called_once_with("gemini-helium-low", "")
+        worker._proc = None
+
+    def test_foreground_not_blocked_by_background_pretranslate(self):
+        store = bridge.Store(tr_mod.PRIVATE / "fg_prio.db")
+        self.addCleanup(store.close)
+        fg_replies = []
+
+        class Socket:
+            async def send(self, raw):
+                req = json.loads(raw)
+                expr = req["params"].get("expression", "")
+                if expr.startswith("globalThis.chatResult?.(..."):
+                    fg_replies.append(json.loads(expr.split("?.(...", 1)[1][:-1]))
+                self.req = req
+
+            async def recv(self):
+                result = {"Page.getFrameTree": {"frameTree": {"frame": {"id": "test"}}},
+                          "Runtime.evaluate": {"result": {"value": True}},
+                          "Page.createIsolatedWorld": {"executionContextId": 3}}
+                return json.dumps({"id": self.req["id"], "result": result.get(self.req["method"], {})})
+
+            async def __aiter__(self):
+                # Hold background semaphore to simulate an active watched background pre-translation.
+                await bridge.background.acquire()
+                try:
+                    yield json.dumps(dict(method="Runtime.bindingCalled", params=dict(
+                        name="translateText", executionContextId=3,
+                        payload=json.dumps([1, "Codex", "fa", "Hello visible reply"])
+                    )))
+                    for _ in range(100):
+                        if fg_replies:
+                            break
+                        await asyncio.sleep(0.01)
+                finally:
+                    bridge.background.release()
+
+        with patch.object(bridge, "_store", store), patch("bridge.connect") as connect, \
+                patch.object(bridge, "translate_cached", return_value="سلام پاسخ"):
+            connect.return_value.__aenter__.return_value = Socket()
+            asyncio.run(bridge.serve("test", "t3code"))
+        self.assertEqual(fg_replies, [[1, "سلام پاسخ", ""]])
 
     def test_batch_salvage_keeps_valid_blocks(self):
         store = bridge.Store(tr_mod.PRIVATE / "salvage.db")

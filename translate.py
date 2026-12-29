@@ -1,13 +1,14 @@
 import atexit
+from collections import deque
 import ctypes
 from ctypes import wintypes
 import hashlib
 import json
 import os
+import queue
 import re
 import shutil
 import subprocess
-import tempfile
 import threading
 import time
 from pathlib import Path
@@ -397,17 +398,41 @@ def is_already_target(text: str, lang: str) -> bool:
     return not re.search(r"[a-zA-Z]", clean)
 
 
-def _clean_agy_env():
+def _clean_agy_env(home_dir: Path | None = None):
     # Strip SSH and T3 ACP env vars so agy.exe reads the live Windows Credential Manager account (gemini:antigravity).
-    return {
+    env = {
         k: v for k, v in os.environ.items()
         if not any(w in k.upper() for w in ("AGY", "ANTIGRAVITY", "GEMINI", "T3_", "SSH"))
     }
+    if home_dir is not None:
+        # Isolate USERPROFILE/HOME so worker sessions skip user skills, GEMINI.md/AGENTS.md, and user MCP servers.
+        home = str(home_dir)
+        env["USERPROFILE"] = env["HOME"] = home
+        drive, tail = os.path.splitdrive(home)
+        if drive:
+            env["HOMEDRIVE"], env["HOMEPATH"] = drive, tail or "\\"
+    return env
+
+
+def _agy_worker_settings(deny):
+    settings = {"permissions": {"deny": deny}}
+    try:
+        raw = json.loads((Path.home() / ".gemini/antigravity-cli/settings.json").read_text(encoding="utf-8-sig"))
+        if isinstance(raw, dict) and isinstance(raw.get("useG1Credits"), bool):
+            settings["useG1Credits"] = raw["useG1Credits"]
+    except (OSError, ValueError):
+        pass
+    return settings
 
 
 def agy_executable():
     exe = Path(os.environ["LOCALAPPDATA"]) / "agy/bin/agy.exe"
     return str(exe) if exe.is_file() else shutil.which("agy.exe") or "agy.exe"
+
+
+def codex_executable():
+    exe = Path(os.environ["LOCALAPPDATA"]) / "Programs/OpenAI/Codex/bin/codex.exe"
+    return str(exe) if exe.is_file() else shutil.which("codex.exe") or "codex.exe"
 
 
 _catalog = {}
@@ -502,8 +527,9 @@ class _AgyWorker:
     MAX_TURNS = 18
     IDLE_SECONDS = 1800
 
-    def __init__(self):
+    def __init__(self, lane: str = "fa"):
         self._lock = threading.Lock()
+        self._default_lane = "en" if lane == "en" else "fa"
         self._proc = None
         self._model = None
         self._effort = ""
@@ -514,6 +540,10 @@ class _AgyWorker:
         self._auth_needed = False
         self._prev_usage = (0, 0, 0)
         self._last_input = (0, 0)
+
+    def _is_warm(self, now: float) -> bool:
+        fresh, cached = self._last_input
+        return now - self._last_used < 300 and cached > fresh and fresh + cached <= 64000
 
     def _stop_locked(self):
         proc = self._proc
@@ -545,8 +575,7 @@ class _AgyWorker:
         stamp = _active_agy_cred_stamp()
         now = time.monotonic()
         # Extend only short, cache-heavy bursts without mixing prompts and replies.
-        fresh, cached = self._last_input
-        warm = now - self._last_used < 300 and cached > fresh and fresh + cached <= 64000
+        warm = self._is_warm(now)
         stale = (
             self._proc is None
             or self._proc.poll() is not None
@@ -568,14 +597,16 @@ class _AgyWorker:
             agy_executable(), "--no-server", "--disable-slash-commands",
             "--model", model,
             *(["--effort", effort] if effort else []),
-            "--settings", json.dumps({"permissions": {"deny": deny}}),
+            "--settings", json.dumps(_agy_worker_settings(deny)),
             "--print-timeout", "40s",
             "--input-format", "stream-json", "--output-format", "stream-json",
         ]
         cwd = PRIVATE / "worker_cwd"
         cwd.mkdir(parents=True, exist_ok=True)
+        home_dir = PRIVATE / "worker_home" / self._default_lane
+        home_dir.mkdir(parents=True, exist_ok=True)
         proc = subprocess.Popen(
-            args, cwd=str(cwd), env=_clean_agy_env(),
+            args, cwd=str(cwd), env=_clean_agy_env(home_dir),
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
@@ -604,6 +635,7 @@ class _AgyWorker:
         threading.Thread(target=watch_stderr, args=(proc,), daemon=True).start()
 
     def ask(self, prompt: str, model: str | None = None, lang: str | None = None, timeout: float = 42.0, effort: str = ""):
+        rotate_args = None
         with self._lock:
             payload = json.dumps({"event": "user", "message": {"content": [{"type": "text", "text": prompt}]}}) + "\n"
             for attempt in range(2):
@@ -680,18 +712,491 @@ class _AgyWorker:
                 "effort": self._effort,
             }
             self._last_input = (inp, cached) if inp is not None and cached is not None else (0, 0)
-            return str(res.get("response") or ""), usage
+            if self._turns >= self.MAX_TURNS or (self._turns >= 8 and not self._is_warm(self._last_used)):
+                rotate_args = (self._model, self._effort)
+            text = str(res.get("response") or "")
+        if rotate_args is not None:
+            self.prewarm(*rotate_args)
+        return text, usage
 
-    def prewarm(self):
+    def prewarm(self, model: str | None = None, effort: str = ""):
         """Boot idle agy.exe worker in the background (0 tokens, 0 API calls) to remove cold-start latency."""
         def _boot():
             with self._lock:
                 try:
-                    self._ensure_locked()
+                    self._ensure_locked(model, effort=effort)
+                except _CodexUnsupported:
+                    self._use_exec = True
                 except Exception:
                     pass
         threading.Thread(target=_boot, daemon=True).start()
 
+    def reap_if_idle(self):
+        if self._proc is None or not self._lock.acquire(blocking=False):
+            return
+        try:
+            if self._proc is not None and (self._proc.poll() is not None or (time.monotonic() - self._last_used > self.IDLE_SECONDS)):
+                self._stop_locked()
+        finally:
+            self._lock.release()
+
+
+_CODEX_AUTH_RE = re.compile(
+    r"(?i)sign\s*in|not\s+logged\s*in|codex\s+login|unauthorized|authentication\s+required|\b401\b"
+)
+_CODEX_BASE_INSTRUCTIONS = (
+    "You are a translator. Translate user input faithfully and return only the translated plain text."
+)
+
+
+def _active_codex_auth_stamp():
+    """Return stat metadata of CODEX_HOME/auth.json so account changes rotate workers (never reads secrets)."""
+    try:
+        st = (Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "auth.json").stat()
+        return (st.st_mtime_ns, st.st_size)
+    except FileNotFoundError:
+        return ("missing", 0)
+    except OSError:
+        return None
+
+
+class _CodexUnsupported(Exception):
+    pass
+
+
+def _codex_exec(prompt: str, model: str, effort: str = ""):
+    args = [codex_executable(), "exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules",
+            "--skip-git-repo-check", "--no-subagents", "--sandbox", "read-only",
+            "--disable", "apps", "--disable", "plugins", "--disable", "shell_tool",
+            "--disable", "shell_snapshot", "-c", 'web_search="disabled"',
+            "-c", "project_doc_max_bytes=0", *(["-c", f'model_reasoning_effort="{effort}"'] if effort else []),
+            "-m", model, "-"]
+    cwd = PRIVATE / "worker_cwd"
+    cwd.mkdir(parents=True, exist_ok=True)
+    try:
+        proc = subprocess.run(args, cwd=str(cwd), input=prompt.encode(), capture_output=True,
+                              timeout=45, creationflags=subprocess.CREATE_NO_WINDOW)
+    except subprocess.TimeoutExpired:
+        raise ValueError("timeout")
+    if proc.returncode:
+        if _CODEX_AUTH_RE.search(proc.stderr.decode("utf8", "replace")):
+            raise ValueError("auth")
+        raise ValueError("CLI")
+    output = proc.stdout.decode("utf8", "replace")
+    messages = []
+    usage = {"model": model, "effort": effort}
+    for line in output.splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if ev.get("type") == "item.completed" and ev.get("item", {}).get("type") == "agent_message":
+            txt = ev["item"].get("text", "")
+            if txt:
+                messages.append(txt)
+        elif ev.get("type") == "turn.completed" and isinstance(ev.get("usage"), dict):
+            u = ev["usage"]
+            usage["input_tokens"] = _token_count(u, "input_tokens")
+            usage["cached_tokens"] = _token_count(u, "cached_input_tokens")
+            usage["output_tokens"] = _token_count(u, "output_tokens")
+    if not messages:
+        raise ValueError("CLI")
+    return messages[-1], usage
+
+
+class _CodexWorker:
+    """Reuse a persistent codex app-server --stdio process and bounded ephemeral thread per lane."""
+    MAX_TURNS = 18
+    IDLE_SECONDS = 1800
+
+    def __init__(self, lane: str = "fa"):
+        self._lock = threading.Lock()
+        self._default_lane = "en" if lane == "en" else "fa"
+        self._proc = None
+        self._q = None
+        self._stderr = deque(maxlen=8)
+        self._seq = 0
+        self._thread_id = None
+        self._model = None
+        self._effort = ""
+        self._lang = None
+        self._turns = 0
+        self._last_used = 0.0
+        self._auth_stamp = None
+        self._last_input = (0, 0)
+        self._ever_ok = False
+        self._use_exec = False
+
+    def _is_warm(self, now: float) -> bool:
+        inp, cached = self._last_input
+        fresh = max(0, inp - cached)
+        return now - self._last_used < 300 and cached > fresh and inp <= 64000
+
+    def _stop_locked(self):
+        proc = self._proc
+        self._proc = None
+        self._q = None
+        self._thread_id = None
+        self._turns = 0
+        self._last_input = (0, 0)
+        if proc is not None:
+            try:
+                if proc.stdin:
+                    proc.stdin.close()
+            except Exception:
+                pass
+            try:
+                proc.kill()
+                proc.wait(timeout=3)
+            except Exception:
+                pass
+
+    def close(self):
+        with self._lock:
+            self._stop_locked()
+
+    def _stderr_has_auth(self) -> bool:
+        return bool(_CODEX_AUTH_RE.search("\n".join(self._stderr)))
+
+    def _send_locked(self, obj: dict):
+        self._proc.stdin.write((json.dumps(obj) + "\n").encode("utf8"))
+        self._proc.stdin.flush()
+
+    def _reject_server_request_locked(self, msg: dict):
+        try:
+            self._send_locked({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32601, "message": "disabled"}})
+        except OSError:
+            pass
+
+    def _rpc_locked(self, method: str, params: dict, timeout: float):
+        self._seq += 1
+        rid = self._seq
+        self._send_locked({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+        deadline = time.monotonic() + timeout
+        while True:
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                raise TimeoutError(method)
+            try:
+                msg = self._q.get(timeout=rem)
+            except queue.Empty:
+                raise TimeoutError(method)
+            if msg is None:
+                raise EOFError(method)
+            if "id" in msg and "method" in msg:
+                self._reject_server_request_locked(msg)
+                continue
+            if msg.get("id") == rid:
+                if "error" in msg:
+                    err = msg["error"]
+                    if _CODEX_AUTH_RE.search(str(err)):
+                        raise ValueError("auth")
+                    raise RuntimeError(str(err))
+                return msg.get("result")
+
+    def _start_proc_locked(self, cwd: Path):
+        args = [
+            codex_executable(), "app-server", "--stdio",
+            "--disable", "apps", "--disable", "plugins", "--disable", "shell_tool",
+            "--disable", "shell_snapshot", "--disable", "memories",
+            "--disable", "multi_agent", "--disable", "multi_agent_v2",
+            "--disable", "browser_use", "--disable", "browser_use_external",
+            "--disable", "computer_use",
+            "--enable", "skip_host_skill_discovery",
+            "-c", 'web_search="disabled"',
+            "-c", "project_doc_max_bytes=0",
+            "-c", "mcp_servers={}",
+        ]
+        try:
+            proc = subprocess.Popen(
+                args, cwd=str(cwd),
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+        except OSError as exc:
+            raise _CodexUnsupported(str(exc)) from exc
+        q = queue.Queue()
+        stderr_buf = deque(maxlen=8)
+        self._proc = proc
+        self._q = q
+        self._stderr = stderr_buf
+        self._seq = 0
+
+        def read_stdout(p, out_q):
+            try:
+                for raw in iter(p.stdout.readline, b""):
+                    line = raw.decode("utf8", "replace").strip()
+                    if not line:
+                        continue
+                    try:
+                        out_q.put(json.loads(line))
+                    except ValueError:
+                        continue
+            except Exception:
+                pass
+            finally:
+                out_q.put(None)
+
+        def read_stderr(p, buf):
+            try:
+                for raw in iter(p.stderr.readline, b""):
+                    buf.append(raw.decode("utf8", "replace").strip()[:200])
+            except Exception:
+                pass
+
+        threading.Thread(target=read_stdout, args=(proc, q), daemon=True).start()
+        threading.Thread(target=read_stderr, args=(proc, stderr_buf), daemon=True).start()
+        try:
+            self._rpc_locked("initialize", {
+                "clientInfo": {"name": "chattranslate", "version": "1.2.0"},
+                "capabilities": {"experimentalApi": True},
+            }, timeout=12.0)
+            self._send_locked({"jsonrpc": "2.0", "method": "initialized", "params": {}})
+        except ValueError:
+            self._stop_locked()
+            raise
+        except Exception as exc:
+            auth = self._stderr_has_auth()
+            self._stop_locked()
+            if auth:
+                raise ValueError("auth") from exc
+            if not self._ever_ok:
+                raise _CodexUnsupported(str(exc)) from exc
+            raise ValueError("timeout" if isinstance(exc, TimeoutError) else "CLI") from exc
+
+    def _start_thread_locked(self, cwd: Path, model: str, lang: str | None, effort: str):
+        old_tid = self._thread_id
+        self._thread_id = None
+        if old_tid and self._proc is not None and self._proc.poll() is None:
+            try:
+                self._rpc_locked("thread/unsubscribe", {"threadId": old_tid}, timeout=3.0)
+            except Exception:
+                pass
+        try:
+            res = self._rpc_locked("thread/start", {
+                "model": model,
+                "cwd": str(cwd),
+                "ephemeral": True,
+                "sandbox": "read-only",
+                "approvalPolicy": "never",
+                "baseInstructions": _CODEX_BASE_INSTRUCTIONS,
+                "developerInstructions": "",
+            }, timeout=12.0)
+            tid = (res or {}).get("thread", {}).get("id")
+            if not tid:
+                raise RuntimeError("missing thread id")
+        except ValueError:
+            self._stop_locked()
+            raise
+        except Exception as exc:
+            auth = self._stderr_has_auth()
+            self._stop_locked()
+            if auth:
+                raise ValueError("auth") from exc
+            if not self._ever_ok:
+                raise _CodexUnsupported(str(exc)) from exc
+            raise ValueError("timeout" if isinstance(exc, TimeoutError) else "CLI") from exc
+        self._thread_id = tid
+        self._model = model
+        self._effort = effort
+        self._lang = lang
+        self._turns = 0
+        self._last_used = time.monotonic()
+        self._last_input = (0, 0)
+
+    def _ensure_locked(self, model: str | None = None, lang: str | None = None, effort: str = ""):
+        if not model:
+            cfg = load_provider_config()
+            model, effort = cfg["models"]["Codex"], cfg["efforts"]["Codex"]
+        stamp = _active_codex_auth_stamp()
+        now = time.monotonic()
+        proc_stale = (
+            self._proc is None
+            or self._proc.poll() is not None
+            or (self._last_used and now - self._last_used > self.IDLE_SECONDS)
+            or (stamp is not None and stamp != self._auth_stamp)
+        )
+        thread_stale = (
+            proc_stale
+            or not self._thread_id
+            or self._model != model
+            or self._effort != effort
+            or (lang is not None and self._lang is not None and self._lang != lang)
+            or self._turns >= self.MAX_TURNS
+            or (self._turns >= 8 and not self._is_warm(now))
+        )
+        if not thread_stale:
+            if lang is not None and self._lang is None:
+                self._lang = lang
+            return
+        cwd = PRIVATE / "worker_cwd"
+        cwd.mkdir(parents=True, exist_ok=True)
+        if proc_stale:
+            self._stop_locked()
+            self._start_proc_locked(cwd)
+            self._auth_stamp = stamp
+        self._start_thread_locked(cwd, model, lang, effort)
+
+    def ask(self, prompt: str, model: str | None = None, lang: str | None = None, timeout: float = 42.0, effort: str = ""):
+        if not model:
+            cfg = load_provider_config()
+            model, effort = cfg["models"]["Codex"], cfg["efforts"]["Codex"]
+        if self._use_exec:
+            return _codex_exec(prompt, model, effort)
+        rotate_args = None
+        fallback = False
+        with self._lock:
+            for attempt in range(2):
+                try:
+                    self._ensure_locked(model, lang=lang, effort=effort)
+                except _CodexUnsupported:
+                    self._use_exec = True
+                    fallback = True
+                    break
+                was_warm = self._turns > 0
+                # Drain any trailing notifications from a prior turn before starting a new turn.
+                while True:
+                    try:
+                        stale = self._q.get_nowait()
+                    except queue.Empty:
+                        break
+                    if stale is None:
+                        self._stop_locked()
+                        try:
+                            self._ensure_locked(model, lang=lang, effort=effort)
+                        except _CodexUnsupported:
+                            self._use_exec = True
+                            fallback = True
+                        was_warm = False
+                        break
+                    if "id" in stale and "method" in stale:
+                        self._reject_server_request_locked(stale)
+                if fallback:
+                    break
+                self._seq += 1
+                rid = self._seq
+                params = {
+                    "threadId": self._thread_id,
+                    "input": [{"type": "text", "text": prompt}],
+                    "model": model,
+                    "summary": "none",
+                }
+                if effort:
+                    params["effort"] = effort
+                try:
+                    self._send_locked({"jsonrpc": "2.0", "id": rid, "method": "turn/start", "params": params})
+                except OSError:
+                    auth = self._stderr_has_auth()
+                    self._stop_locked()
+                    if auth:
+                        raise ValueError("auth")
+                    if was_warm and attempt == 0:
+                        continue
+                    raise ValueError("CLI")
+
+                messages = []
+                usage = {"model": self._model or MODELS["Codex"], "effort": self._effort}
+                deadline = time.monotonic() + timeout
+                retry_pipe = False
+                turn_id = None
+                while True:
+                    rem = deadline - time.monotonic()
+                    if rem <= 0:
+                        self._stop_locked()
+                        raise ValueError("timeout")
+                    try:
+                        msg = self._q.get(timeout=rem)
+                    except queue.Empty:
+                        self._stop_locked()
+                        raise ValueError("timeout")
+                    if msg is None:
+                        auth = self._stderr_has_auth()
+                        self._stop_locked()
+                        if auth:
+                            raise ValueError("auth")
+                        if was_warm and attempt == 0:
+                            retry_pipe = True
+                            break
+                        raise ValueError("CLI")
+                    if "id" in msg and "method" in msg:
+                        self._reject_server_request_locked(msg)
+                        continue
+                    if msg.get("id") == rid:
+                        if "error" in msg:
+                            err_txt = str(msg["error"])
+                            self._stop_locked()
+                            if _CODEX_AUTH_RE.search(err_txt):
+                                raise ValueError("auth")
+                            if was_warm and attempt == 0:
+                                retry_pipe = True
+                                break
+                            raise ValueError("CLI")
+                        res_turn = (msg.get("result") or {}).get("turn") if isinstance(msg.get("result"), dict) else None
+                        if isinstance(res_turn, dict):
+                            turn_id = res_turn.get("id")
+                        continue
+                    method = msg.get("method")
+                    par = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+                    if par.get("threadId") and par.get("threadId") != self._thread_id:
+                        continue
+                    if method == "item/completed":
+                        item = par.get("item") if isinstance(par.get("item"), dict) else {}
+                        if item.get("type") == "agentMessage" and item.get("text"):
+                            messages.append(item["text"])
+                    elif method == "thread/tokenUsage/updated":
+                        tu = par.get("tokenUsage") if isinstance(par.get("tokenUsage"), dict) else {}
+                        last = tu.get("last") if isinstance(tu.get("last"), dict) else None
+                        if last:
+                            usage["input_tokens"] = _token_count(last, "inputTokens")
+                            usage["cached_tokens"] = _token_count(last, "cachedInputTokens")
+                            usage["output_tokens"] = _token_count(last, "outputTokens")
+                    elif method == "turn/completed":
+                        turn = par.get("turn") if isinstance(par.get("turn"), dict) else {}
+                        if turn_id and turn.get("id") and turn.get("id") != turn_id:
+                            continue
+                        if turn.get("status") != "completed":
+                            err = turn.get("error") if isinstance(turn.get("error"), dict) else {}
+                            self._stop_locked()
+                            if err.get("codexErrorInfo") == "unauthorized" or _CODEX_AUTH_RE.search(str(err.get("message") or "")):
+                                raise ValueError("auth")
+                            raise ValueError("CLI")
+                        break
+                if retry_pipe:
+                    continue
+                if not messages:
+                    self._stop_locked()
+                    raise ValueError("CLI")
+                self._ever_ok = True
+                self._turns += 1
+                self._last_used = time.monotonic()
+                inp, cached = usage.get("input_tokens"), usage.get("cached_tokens")
+                self._last_input = (inp, cached) if inp is not None and cached is not None else (0, 0)
+                if self._turns >= self.MAX_TURNS or (self._turns >= 8 and not self._is_warm(self._last_used)):
+                    rotate_args = (self._model, self._effort)
+                text = str(messages[-1])
+                break
+        if fallback:
+            return _codex_exec(prompt, model, effort)
+        if rotate_args is not None:
+            self.prewarm(*rotate_args)
+        return text, usage
+
+    def prewarm(self, model: str | None = None, effort: str = ""):
+        """Boot idle codex app-server + ephemeral thread in the background (0 tokens, 0 API calls)."""
+        if self._use_exec:
+            return
+        def _boot():
+            with self._lock:
+                try:
+                    self._ensure_locked(model, effort=effort)
+                except _CodexUnsupported:
+                    self._use_exec = True
+                except Exception:
+                    pass
+        threading.Thread(target=_boot, daemon=True).start()
 
     def reap_if_idle(self):
         if self._proc is None or not self._lock.acquire(blocking=False):
@@ -704,22 +1209,26 @@ class _AgyWorker:
 
 
 # Separate warm lanes so outgoing user prompts ('en') never wait behind background reply translations ('fa').
-_agy_workers = {"en": _AgyWorker(), "fa": _AgyWorker()}
+_agy_workers = {"en": _AgyWorker("en"), "fa": _AgyWorker("fa")}
+_codex_workers = {"en": _CodexWorker("en"), "fa": _CodexWorker("fa")}
 
 
 def prewarm_provider(provider: str):
     if provider == "Antigravity":
         _agy_workers["fa"].prewarm()
         _agy_workers["en"].prewarm()
+    elif provider == "Codex":
+        _codex_workers["fa"].prewarm()
+        _codex_workers["en"].prewarm()
 
 
 def reap_idle_workers():
-    for w in _agy_workers.values():
+    for w in (*_agy_workers.values(), *_codex_workers.values()):
         w.reap_if_idle()
 
 
 def _close_workers():
-    for w in _agy_workers.values():
+    for w in (*_agy_workers.values(), *_codex_workers.values()):
         w.close()
 
 
@@ -816,52 +1325,10 @@ def cli(provider, prompt, lane="fa"):
         raise ValueError("model")
     cfg = load_provider_config()
     model, effort = cfg["models"][provider], cfg["efforts"][provider]
+    slot = "en" if lane == "en" else "fa"
     if provider == "Antigravity":
-        return _agy_workers["en" if lane == "en" else "fa"].ask(prompt, model=model, lang=lane, effort=effort)
-
-    args = ["codex.exe", "exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules",
-            "--skip-git-repo-check", "--no-subagents", "--sandbox", "read-only",
-            "--disable", "apps", "--disable", "plugins", "--disable", "shell_tool",
-            "--disable", "shell_snapshot", "-c", 'web_search="disabled"',
-            "-c", "project_doc_max_bytes=0", *(["-c", f'model_reasoning_effort="{effort}"'] if effort else []),
-            "-m", model, "-"]
-    root = Path(os.environ["LOCALAPPDATA"])
-    exe = root / "Programs/OpenAI/Codex/bin/codex.exe"
-    args[0] = str(exe) if exe.is_file() else shutil.which(args[0]) or args[0]
-    with tempfile.TemporaryDirectory() as cwd:
-        try:
-            proc = subprocess.run(args, cwd=cwd, input=prompt.encode(), capture_output=True,
-                                  timeout=45, creationflags=subprocess.CREATE_NO_WINDOW)
-        except subprocess.TimeoutExpired:
-            raise ValueError("timeout")
-        if proc.returncode:
-            err_txt = proc.stderr.decode("utf8", "replace")
-            if re.search(r"(?i)sign\s*in|not\s+logged\s*in|codex\s+login|unauthorized|authentication\s+required|\b401\b", err_txt):
-                raise ValueError("auth")
-            raise ValueError("CLI")
-        output = proc.stdout.decode("utf8", "replace")
-        messages = []
-        usage = {"model": model, "effort": effort}
-        for line in output.splitlines():
-            line = line.strip()
-            if not line.startswith("{"):
-                continue
-            try:
-                ev = json.loads(line)
-            except ValueError:
-                continue
-            if ev.get("type") == "item.completed" and ev.get("item", {}).get("type") == "agent_message":
-                txt = ev["item"].get("text", "")
-                if txt:
-                    messages.append(txt)
-            elif ev.get("type") == "turn.completed" and isinstance(ev.get("usage"), dict):
-                u = ev["usage"]
-                usage["input_tokens"] = _token_count(u, "input_tokens")
-                usage["cached_tokens"] = _token_count(u, "cached_input_tokens")
-                usage["output_tokens"] = _token_count(u, "output_tokens")
-        if not messages:
-            raise ValueError("CLI")
-        return messages[-1], usage
+        return _agy_workers[slot].ask(prompt, model=model, lang=lane, effort=effort)
+    return _codex_workers[slot].ask(prompt, model=model, lang=lane, effort=effort)
 
 
 def _build_prompt(lang, body, strict=False):

@@ -10,7 +10,6 @@ import sys
 import threading
 import time
 import weakref
-from contextlib import nullcontext
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -49,7 +48,7 @@ SCRIPT = (HOME / "chat.js").read_text(encoding="utf-8")
 APPS = {"Antigravity": ("Antigravity", "Antigravity.exe"),
         "t3code-v2": ("t3code", "T3 Code (Beta).exe")}
 active = {}
-limits = asyncio.Semaphore(2)
+limits = asyncio.Semaphore(3)
 background = asyncio.Semaphore(1)
 MAX_CACHE_ROWS = 20000
 PRELOAD_ROWS = 4000
@@ -886,12 +885,12 @@ async def serve(url, app):
                 if cached_hit is not None:
                     value = cached_hit
                 else:
-                    async with background if clean_lang != "en" else nullcontext():
-                        async with limits:
-                            value = await asyncio.to_thread(
-                                translate_cached, provider, clean_lang, body, cancel_ev,
-                                block_sensitive=bool(app_st.get("blockSensitive", True)),
-                            )
+                    # Foreground requests never queue behind watched background threads; CLI lanes serialize per provider.
+                    async with limits:
+                        value = await asyncio.to_thread(
+                            translate_cached, provider, clean_lang, body, cancel_ev,
+                            block_sensitive=bool(app_st.get("blockSensitive", True)),
+                        )
                 reply = [task_id, value, ""]
             except requests.HTTPError as error:
                 log_err("http", error)
@@ -915,7 +914,7 @@ async def serve(url, app):
                     if isinstance(new_st, dict):
                         app_st.update(new_st)
                         if app_st.get("on"):
-                            prewarm_provider(app_st.get("provider", ""))
+                            prewarm_provider(app_st.get("provider") or ("Codex" if app == "t3code" else "Antigravity"))
                     await asyncio.to_thread(st.save_state, app, msg)
                 elif kind == "activeThread":
                     nonlocal active_thread
@@ -955,6 +954,8 @@ async def serve(url, app):
                         msg.get("efforts"),
                         msg.get("previousCustom"),
                     )
+                    if app_st.get("on"):
+                        prewarm_provider(app_st.get("provider") or ("Codex" if app == "t3code" else "Antigravity"))
                     if type(req_id) is int:
                         await send("Runtime.evaluate", expression="globalThis.chatStoreResult?.(" + json.dumps([req_id, {"ok": True, "providers": info}], ensure_ascii=False) + ")", contextId=ctx)
                 elif kind == "testProvider":
@@ -1046,7 +1047,7 @@ async def serve(url, app):
 
         async def pulse():
             while True:
-                await asyncio.sleep(2)
+                await asyncio.sleep(1)
                 await send("Runtime.evaluate", expression="globalThis.chatTranslationTick?.()", contextId=ctx)
                 if watched and not bg_busy:
                     worker = asyncio.create_task(pretranslate_watched())
