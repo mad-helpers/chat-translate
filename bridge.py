@@ -5,6 +5,7 @@ import json
 import os
 import re
 import sqlite3
+import subprocess
 import sys
 import threading
 import time
@@ -17,7 +18,6 @@ from urllib.parse import urlsplit
 import psutil
 import requests
 from websockets.asyncio.client import connect
-import quota
 
 try:
     from markdown_it import MarkdownIt
@@ -30,6 +30,7 @@ from translate import (
     cli_options,
     EFFORTS,
     FA,
+    FORMATTED,
     MODELS,
     PRIVATE,
     ZH,
@@ -53,8 +54,7 @@ background = asyncio.Semaphore(1)
 MAX_CACHE_ROWS = 20000
 PRELOAD_ROWS = 4000
 LOG_FILE = PRIVATE / "bridge.log"
-ERROR_CODES = {"tokens", "language", "sensitive", "size", "CLI", "incomplete", "auth", "timeout", "url", "model"}
-QUOTA_ERROR_CODES = {"busy", "overlap", "headroom", "reset", "drift", "unresolved", "profile", "meter", "group"}
+ERROR_CODES = {"tokens", "language", "sensitive", "size", "CLI", "incomplete", "auth", "timeout", "url", "model", "conflict"}
 
 
 def log_err(label: str, exc: BaseException):
@@ -65,7 +65,7 @@ def log_err(label: str, exc: BaseException):
             LOG_FILE.write_text("", encoding="utf-8")
         stamp = time.strftime("%Y-%m-%d %H:%M:%S")
         # Exception messages can contain request headers, provider responses or chat text.
-        detail = str(exc) if isinstance(exc, ValueError) and str(exc) in (ERROR_CODES | QUOTA_ERROR_CODES) else ""
+        detail = str(exc) if isinstance(exc, ValueError) and str(exc) in ERROR_CODES else ""
         if isinstance(exc, requests.HTTPError) and exc.response is not None:
             detail = str(exc.response.status_code)
         with LOG_FILE.open("a", encoding="utf-8") as fh:
@@ -107,7 +107,8 @@ def usage_history(path: Path) -> dict:
     """Only send local calendar totals to the panel, including returned retries."""
     days = {}
     empty = dict(calls=0, promptCalls=0, rejected=0, tokens=0, cached=0, output=0, measured=0, cacheReported=0)
-    for row in usage_report(path)["daily"]:
+    report = usage_report(path)
+    for row in report["daily"]:
         day, provider = row["day"], row["provider"]
         daily = days.setdefault(day, dict(empty, day=day, providers={}))
         by_provider = daily["providers"].setdefault(provider, dict(empty, provider=provider))
@@ -126,12 +127,16 @@ def usage_history(path: Path) -> dict:
                 counts["cacheReported"] += row["cache_reported"]
     for day in days.values():
         day["providers"] = list(day["providers"].values())
-    report = {"ok": True, "today": time.strftime("%Y-%m-%d"), "days": list(days.values())}
+    today = time.strftime("%Y-%m-%d")
+    # Keep the tokenizer's vocabulary out of the resident bridge and the translation path.
     try:
-        report["quota"] = quota.summary(path, (7, 30, 90))
-    except (OSError, sqlite3.Error, ValueError):
-        pass
-    return report
+        worker = subprocess.run([sys.executable, str(HOME / "token_counts.py"), str(path), today],
+                                capture_output=True, timeout=12, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        pairs = json.loads(worker.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        log_err("token_counts", exc)
+        pairs = None
+    return {"ok": True, "today": today, "days": list(days.values()), "pairs": pairs}
 
 
 class Store:
@@ -139,6 +144,10 @@ class Store:
 
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
+        self._path = path
+        self._history_lock = threading.Lock()
+        self._history = None
+        self._revision = 0
         self._lock = threading.Lock()
         self._db = sqlite3.connect(str(path), check_same_thread=False)
         self._db.execute("PRAGMA journal_mode=WAL")
@@ -180,8 +189,20 @@ class Store:
                 PRIMARY KEY (day, provider, lane)
             );
         """)
-        quota.schema(self._db)
         self._db.commit()
+
+    def history(self):
+        # Both apps share one snapshot. Never hold the translation lock while counting tokens.
+        with self._history_lock:
+            with self._lock:
+                version = (self._revision, self._db.execute("PRAGMA data_version").fetchone()[0],
+                           time.strftime("%Y-%m-%d"))
+            if self._history and self._history[0] == version:
+                return self._history[1]
+            result = usage_history(self._path)
+            if result["pairs"] is not None:
+                self._history = (version, result)
+            return result
 
     def get(self, direction: str, source: str):
         with self._lock:
@@ -212,7 +233,8 @@ class Store:
             return
         now = int(time.time())
         verb = "INSERT OR IGNORE" if ignore_existing else "INSERT OR REPLACE"
-        with self._lock:
+        with self._lock, self._db:
+            self._revision += 1
             self._db.executemany(
                 f"{verb} INTO translations(direction, source, result, provider, updated) VALUES(?,?,?,?,?)",
                 [(direction, src, res, provider, now) for src, res in pairs if src and res],
@@ -224,7 +246,6 @@ class Store:
                     "SELECT rowid FROM translations ORDER BY updated ASC LIMIT ?)",
                     (count - MAX_CACHE_ROWS,),
                 )
-            self._db.commit()
 
     def record_usage(self, provider: str, usage: dict, chars_in: int, chars_out: int, cache_hits: int = 0,
                      *, lane=None, rejected=False):
@@ -252,6 +273,7 @@ class Store:
                 provider, calls, cache_hits, *tokens, chars_in, chars_out, now,
             ))
             if lane and calls:
+                self._revision += 1
                 key = (time.strftime("%Y-%m-%d", time.localtime(now)), provider, lane)
                 self._db.execute("""
                     INSERT INTO usage_daily VALUES(?, ?, ?, 1, ?, ?, ?, ?)
@@ -267,11 +289,6 @@ class Store:
                         tracked = tracked + 1, measured = measured + excluded.measured,
                         cache_reported = cache_reported + excluded.cache_reported
                 """, (*key, int(measured), int(measured and cached is not None)))
-                if provider == "Antigravity":
-                    profile = "" if usage.get("profile_changed") else quota.profile(
-                        usage.get("model", MODELS[provider]), usage.get("effort", ""))
-                    self._db.execute("INSERT INTO quota_calls(at,profile,chars,lane) VALUES(?,?,?,?)",
-                                     (now, profile, chars_in, lane))
 
     def save_state(self, app: str, payload: dict):
         now = int(time.time())
@@ -305,11 +322,6 @@ class Store:
             for d, pairs in by_dir.items():
                 if pairs:
                     self.put_pairs(d, pairs, "migrated", ignore_existing=True)
-
-    def exclude_interval(self):
-        # A failed request or connectivity check may consume quota without returning usage.
-        with self._lock, self._db:
-            self._db.execute("INSERT INTO quota_calls(at,profile) VALUES(?, '')", (int(time.time()),))
 
     def snapshot(self, app: str, limit: int = PRELOAD_ROWS) -> dict:
         with self._lock:
@@ -606,10 +618,10 @@ def _valid_pair(src: str, dst: str, lang: str = "fa") -> bool:
     plain = MARK_RE.sub("", dst).strip()
     if not plain:
         return False
-    if lang == "fa" and dst != src and not FA.search(plain) and len(EN_WORD_RE.findall(MARK_RE.sub("", src))) >= 3:
-        return False
-    if lang == "zh" and dst != src and not ZH.search(plain) and len(EN_WORD_RE.findall(MARK_RE.sub("", src))) >= 3:
-        return False
+    if (lang == "fa" and not FA.search(plain)) or (lang == "zh" and not ZH.search(plain)):
+        # A translated sibling can satisfy the provider's language check for the entire batch.
+        if len(EN_WORD_RE.findall(FORMATTED.sub(" ", src))) >= 3:
+            return False
     return True
 
 
@@ -627,7 +639,6 @@ def _translate_measured(provider, lang, body, retries=2, on_partial=None, block_
 
     translated, usage = translate_meta(provider, lang, body, retries=retries,
                                        on_rejected=record_rejection, on_partial=on_partial,
-                                       on_unmetered=store.exclude_interval if provider == "Antigravity" else None,
                                        block_sensitive=block_sensitive)
     if not usage.get("skipped"):
         store.record_usage(provider, usage, usage.get("chars_in", len(body)),
@@ -895,19 +906,17 @@ async def serve(url, app):
             if task_id is not None:
                 await send("Runtime.evaluate", expression="globalThis.chatResult?.(..." + json.dumps(reply) + ")", contextId=ctx)
 
-        async def handle_store(data):
-            req_id = None
+        async def handle_store(msg):
+            kind = msg.get("type")
+            req_id = msg.get("id")
             try:
-                msg = json.loads(data)
-                kind = msg.get("type")
-                req_id = msg.get("id")
                 if kind == "save":
-                    await asyncio.to_thread(st.save_state, app, msg)
                     new_st = msg.get("appState")
                     if isinstance(new_st, dict):
                         app_st.update(new_st)
                         if app_st.get("on"):
                             prewarm_provider(app_st.get("provider", ""))
+                    await asyncio.to_thread(st.save_state, app, msg)
                 elif kind == "activeThread":
                     nonlocal active_thread
                     active_thread = _thread_uuid(app, msg.get("thread") or "")
@@ -924,17 +933,12 @@ async def serve(url, app):
                                 watched.pop(oldest, None)
                             watched[tid] = {"expires": now + 900, "wm": wm, "seen": seen}
                 elif kind == "usage" and type(req_id) is int:
-                    summary = await asyncio.to_thread(usage_history, PRIVATE / "cache.db")
+                    summary = await asyncio.to_thread(st.history)
                     await send("Runtime.evaluate", expression="globalThis.chatStoreResult?.(" + json.dumps([req_id, summary]) + ")", contextId=ctx)
                 elif kind == "cliOptions" and type(req_id) is int:
                     catalog = await asyncio.to_thread(cli_options)
                     result = {"ok": True, "catalog": catalog, "efforts": EFFORTS, "providers": public_provider_info()}
                     await send("Runtime.evaluate", expression="globalThis.chatStoreResult?.(" + json.dumps([req_id, result]) + ")", contextId=ctx)
-                elif kind == "benchmark" and type(req_id) is int:
-                    if app_st.get("provider") != "Antigravity" or not isinstance(msg.get("selection"), list):
-                        raise ValueError("model")
-                    await asyncio.to_thread(quota.benchmark, PRIVATE / "cache.db", expected=msg["selection"])
-                    await send("Runtime.evaluate", expression=f"globalThis.chatStoreResult?.([{req_id},{{ok:true}}])", contextId=ctx)
                 elif kind == "lookup":
                     direction = sanitize_lang(msg.get("dir", "fa"))
                     sources = msg.get("sources") or []
@@ -949,17 +953,14 @@ async def serve(url, app):
                         msg.get("custom"),
                         msg.get("keys"),
                         msg.get("efforts"),
+                        msg.get("previousCustom"),
                     )
                     if type(req_id) is int:
                         await send("Runtime.evaluate", expression="globalThis.chatStoreResult?.(" + json.dumps([req_id, {"ok": True, "providers": info}], ensure_ascii=False) + ")", contextId=ctx)
                 elif kind == "testProvider":
                     prov = str(msg.get("provider") or "")
                     tlang = str(msg.get("targetLang") or "fa")
-                    try:
-                        res = await asyncio.to_thread(test_provider, prov, tlang)
-                    finally:
-                        if prov == "Antigravity":
-                            await asyncio.to_thread(st.exclude_interval)
+                    res = await asyncio.to_thread(test_provider, prov, tlang)
                     if type(req_id) is int:
                         await send("Runtime.evaluate", expression="globalThis.chatStoreResult?.(" + json.dumps([req_id, res], ensure_ascii=False) + ")", contextId=ctx)
             except requests.HTTPError as error:
@@ -971,6 +972,8 @@ async def serve(url, app):
                 log_err("store_val", error)
                 if type(req_id) is int:
                     err_body = {} if kind == "lookup" else {"ok": False, "error": str(error) if str(error) in ERROR_CODES else "error"}
+                    if kind == "saveConfig" and str(error) == "conflict":
+                        err_body["providers"] = await asyncio.to_thread(public_provider_info)
                     await send("Runtime.evaluate", expression="globalThis.chatStoreResult?.(" + json.dumps([req_id, err_body], ensure_ascii=False) + ")", contextId=ctx)
             except Exception as error:
                 log_err("store", error)
@@ -1058,14 +1061,26 @@ async def serve(url, app):
             except Exception:
                 pass
 
-        def dispatch(data):
+        async def dispatch(data):
             p = data.get("params", {})
             if data.get("method") != "Runtime.bindingCalled" or p.get("executionContextId") != ctx:
                 return
             name = p.get("name")
             payload_str = p.get("payload", "")
-            if name == "chatStore" and len(payload_str) < 500000 and len(store_workers) < 16:
-                worker = asyncio.create_task(handle_store(payload_str))
+            if name == "chatStore" and len(payload_str) < 500000:
+                try:
+                    msg = json.loads(payload_str)
+                except ValueError:
+                    return
+                if not isinstance(msg, dict):
+                    return
+                # Apply state changes in arrival order, even during a burst of cache reads.
+                if msg.get("type") in ("save", "activeThread"):
+                    await handle_store(msg)
+                    return
+                if len(store_workers) >= 16:
+                    await asyncio.wait(store_workers, return_when=asyncio.FIRST_COMPLETED)
+                worker = asyncio.create_task(handle_store(msg))
                 store_workers.add(worker)
                 worker.add_done_callback(store_workers.discard)
             elif name == "translateText":
@@ -1085,14 +1100,14 @@ async def serve(url, app):
         heartbeat = asyncio.create_task(pulse())
         try:
             for early in queued:
-                dispatch(early)
+                await dispatch(early)
             queued.clear()
             async for event in ws:
                 data = json.loads(event)
                 p = data.get("params", {})
                 if data.get("method") == "Page.frameNavigated" and "parentId" not in p["frame"]:
                     break
-                dispatch(data)
+                await dispatch(data)
         finally:
             cancel_ev.set()
             heartbeat.cancel()
@@ -1105,10 +1120,6 @@ async def serve(url, app):
 async def main():
     tasks = {}
 
-    def enabled():
-        return any(st.get("on") and st.get("provider") == "Antigravity" for _, st in active.values())
-
-    sampler = asyncio.create_task(quota.monitor(PRIVATE / "cache.db", enabled))
     status = PRIVATE / "status.json"
     previous = None
     status.write_text(json.dumps({"pid": os.getpid(), "connected": []}))

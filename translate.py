@@ -239,10 +239,15 @@ def load_provider_config() -> dict:
 
 
 def save_provider_config(models_override: dict | None = None, custom_list: list | None = None,
-                         keys: dict | None = None, efforts: dict | None = None):
+                         keys: dict | None = None, efforts: dict | None = None,
+                         previous_custom: list | None = None):
     """Persist non-secret provider config to providers.json and encrypt any supplied API keys via DPAPI."""
     with _cfg_lock:
+        if not models_override and not efforts and custom_list is None and not keys:
+            return public_provider_info()
         cfg = load_provider_config()
+        if previous_custom is not None and previous_custom != cfg["custom"]:
+            raise ValueError("conflict")
         if efforts is not None:
             if not isinstance(efforts, dict) or any(
                 p not in EFFORTS or e not in (*EFFORTS[p], "") for p, e in efforts.items()
@@ -673,7 +678,6 @@ class _AgyWorker:
                 "output_tokens": out,
                 "model": self._model or MODELS["Antigravity"],
                 "effort": self._effort,
-                "profile_changed": self._cred_stamp != _active_agy_cred_stamp(),
             }
             self._last_input = (inp, cached) if inp is not None and cached is not None else (0, 0)
             return str(res.get("response") or ""), usage
@@ -955,8 +959,7 @@ def _salvage_batch(result, body, lang, saved, orig_parts, block_sensitive: bool 
     return good
 
 
-def translate_meta(provider, lang, text, retries: int = 2, on_rejected=None, on_partial=None, block_sensitive: bool = True,
-                   on_unmetered=None):
+def translate_meta(provider, lang, text, retries: int = 2, on_rejected=None, on_partial=None, block_sensitive: bool = True):
     lang = sanitize_lang(lang)
     if not isinstance(text, str) or not 0 < len(text) <= 10000:
         raise ValueError("size")
@@ -973,7 +976,7 @@ def translate_meta(provider, lang, text, retries: int = 2, on_rejected=None, on_
         if 0 < len(needed) < len(parts):
             source = sep.join(parts[i] for i in needed)
             translated, usage = translate_meta(provider, lang, source, retries, on_rejected,
-                                               block_sensitive=block_sensitive, on_unmetered=on_unmetered)
+                                               block_sensitive=block_sensitive)
             for i, value in zip(needed, translated.split("⟦P⟧"), strict=True):
                 parts[i] = value.strip()
             return sep.join(parts), dict(usage, chars_in=len(source), chars_out=len(translated))
@@ -1017,8 +1020,6 @@ def translate_meta(provider, lang, text, retries: int = 2, on_rejected=None, on_
             return restored, usage
         except requests.HTTPError as err:
             last_err = err
-            if on_unmetered:
-                on_unmetered()
             code = getattr(err.response, "status_code", 0)
             if attempt + 1 < max_attempts and (code == 429 or code >= 500):
                 time.sleep(0.8)
@@ -1030,14 +1031,8 @@ def translate_meta(provider, lang, text, retries: int = 2, on_rejected=None, on_
             if isinstance(err, _IncompleteResult):
                 if on_rejected:
                     on_rejected(err.usage, len(text), 0)
-            elif on_unmetered and code in ("CLI", "timeout", "auth"):
-                on_unmetered()
             if attempt + 1 < max_attempts and code in ("tokens", "language", "incomplete", "CLI", "timeout"):
                 continue
-            raise
-        except Exception:
-            if on_unmetered:
-                on_unmetered()
             raise
     raise last_err
 

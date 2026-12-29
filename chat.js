@@ -59,15 +59,6 @@
       keySaved: 'Saved ••••••••', keyPlaceholder: 'Enter API key', clearKey: 'Clear',
       modelLabel: 'Model', secCli: 'Local CLI Models',
       effort: 'Effort', automatic: 'Model default', otherModel: 'Enter model ID', manualModel: 'Model list unavailable. Enter a model ID or reopen Settings to retry.',
-      weekly: 'Weekly quota · Antigravity', remaining: 'remaining', used: 'Est. translation cost', perCall: 'Per call', workday: '11 h at sampled pace',
-      confidence: 'Approx. 95% interval per call', windows: 'Active intervals', idle: 'Idle', measured: 'Calls sampled',
-      collecting: 'Waiting for a clear change across at least 3 active and 2 idle intervals. Other account activity can affect estimates.',
-      offMeter: 'Weekly meter unavailable. Check your Antigravity sign-in and CLI.', paused: 'Turn on Antigravity translation to collect samples.',
-      trial: 'Synthetic benchmark', runTrial: 'Run benchmark', confirmTrial: 'Use up to 7 calls', trialHint: 'Uses the saved Antigravity model for all steps. Keep the account idle for several minutes.',
-      running: 'Measuring weekly quota…', trialError: 'No result. Check the CLI and retry when the account is idle.',
-      directFa: 'Persian', directEn: 'English', previous: 'English + previous', updated: 'English + optimized', localHit: 'English + cached',
-      netSaved: 'Estimated net saving', netExtra: 'Estimated extra cost', vsFa: 'vs direct Persian', trials: 'Completed trials',
-      trialLimit: 'One trial can reflect startup and reporting delays. Repeat before drawing conclusions.',
       secCustom: 'Custom OpenAI-Compatible Providers',
       addCustom: 'Add provider', namePh: 'Name (e.g. DeepSeek)',
       urlPh: 'https://.../v1/chat/completions', modelPh: 'Model ID', keyOptPh: 'API key (optional for localhost)',
@@ -113,15 +104,6 @@
       keySaved: '已保存 ••••••••', keyPlaceholder: '输入 API 密钥', clearKey: '清除',
       modelLabel: '模型', secCli: '本地 CLI 模型',
       effort: '推理强度', automatic: '模型默认值', otherModel: '输入模型 ID', manualModel: '模型列表不可用。请输入模型 ID 或重新打开设置重试。',
-      weekly: '每周额度 · Antigravity', remaining: '剩余', used: '预计翻译用量', perCall: '每次调用', workday: '按采样速度估算 11 小时',
-      confidence: '每次调用约 95% 置信区间', windows: '活跃时段', idle: '空闲时段', measured: '采样调用',
-      collecting: '等待至少 3 个活跃时段和 2 个空闲时段的明确变化。其他账户活动会影响估算。',
-      offMeter: '无法读取每周额度。请检查 Antigravity 登录状态和 CLI。', paused: '开启 Antigravity 翻译以采集样本。',
-      trial: '模拟基准测试', runTrial: '运行测试', confirmTrial: '最多调用 7 次', trialHint: '全部步骤使用已保存的 Antigravity 模型。请让账户保持空闲几分钟。',
-      running: '正在测量每周额度…', trialError: '未获得结果。请检查 CLI 并在账户空闲时重试。',
-      directFa: '波斯语', directEn: '英语', previous: '英语 + 原版翻译', updated: '英语 + 优化翻译', localHit: '英语 + 本地缓存',
-      netSaved: '预计净节省', netExtra: '预计额外消耗', vsFa: '相比直接使用波斯语', trials: '完成测试次数',
-      trialLimit: '单次测试会受启动和上报延迟影响。请重复测试后再下结论。',
       secCustom: '自定义 OpenAI 兼容服务商',
       addCustom: '添加服务商', namePh: '名称（如 DeepSeek）',
       urlPh: 'https://.../v1/chat/completions', modelPh: '模型 ID', keyOptPh: 'API 密钥（本地服务可留空）',
@@ -167,15 +149,6 @@
       keySaved: 'ذخیره شده ••••••••', keyPlaceholder: 'کلید API را وارد کن', clearKey: 'حذف کلید',
       modelLabel: 'مدل', secCli: 'مدل‌های CLI محلی',
       effort: 'سطح استدلال', automatic: 'پیش‌فرض مدل', otherModel: 'ورود شناسهٔ مدل', manualModel: 'فهرست مدل‌ها در دسترس نیست. شناسه را وارد کنید یا تنظیمات را دوباره باز کنید.',
-      weekly: 'سهمیهٔ هفتگی Antigravity', remaining: 'باقی‌مانده', used: 'برآورد مصرف ترجمه', perCall: 'هر درخواست', workday: '۱۱ ساعت با همین روند',
-      confidence: 'بازهٔ اطمینان تقریبی ۹۵٪ برای هر درخواست', windows: 'بازه‌های فعال', idle: 'بدون ترجمه', measured: 'درخواست‌های سنجیده‌شده',
-      collecting: 'برای برآورد، تغییر سهمیه باید در دست‌کم ۳ بازهٔ فعال و ۲ بازهٔ بدون ترجمه قابل تشخیص باشد. فعالیت‌های دیگر حساب روی نتیجه اثر می‌گذارند.',
-      offMeter: 'سهمیهٔ هفتگی در دسترس نیست. ورود به حساب و ابزار خط فرمان Antigravity را بررسی کنید.', paused: 'برای نمونه‌گیری، ترجمه با Antigravity را روشن کنید.',
-      trial: 'آزمون با متن نمونه', runTrial: 'اجرای آزمون', confirmTrial: 'مصرف حداکثر ۷ درخواست', trialHint: 'همهٔ مراحل از مدل ذخیره‌شدهٔ Antigravity استفاده می‌کنند. چند دقیقه از حساب استفاده نکنید.',
-      running: 'در حال سنجش سهمیهٔ هفتگی…', trialError: 'نتیجه‌ای ثبت نشد. ابزار خط فرمان را بررسی کنید و وقتی حساب آزاد است دوباره تلاش کنید.',
-      directFa: 'فارسی مستقیم', directEn: 'انگلیسی مستقیم', previous: 'انگلیسی با ترجمهٔ قبلی', updated: 'انگلیسی با ترجمهٔ بهینه', localHit: 'انگلیسی با کش محلی',
-      netSaved: 'برآورد صرفه‌جویی خالص', netExtra: 'برآورد مصرف اضافه', vsFa: 'نسبت به فارسی مستقیم', trials: 'آزمون‌های کامل',
-      trialLimit: 'هزینهٔ راه‌اندازی و تأخیر در ثبت مصرف روی نتیجه اثر می‌گذارند. یک آزمون برای نتیجه‌گیری کافی نیست.',
       secCustom: 'سرویس‌های سفارشی سازگار با OpenAI',
       addCustom: 'افزودن سرویس', namePh: 'نام (مثلاً DeepSeek)',
       urlPh: 'https://.../v1/chat/completions', modelPh: 'شناسهٔ مدل', keyOptPh: 'کلید API (برای localhost اختیاری)',
@@ -221,15 +194,6 @@
       keySaved: 'Guardada ••••••••', keyPlaceholder: 'Introduce la clave API', clearKey: 'Borrar',
       modelLabel: 'Modelo', secCli: 'Modelos CLI locales',
       effort: 'Esfuerzo', automatic: 'Predeterminado', otherModel: 'Escribir ID del modelo', manualModel: 'Lista no disponible. Escribe el ID o vuelve a abrir Ajustes.',
-      weekly: 'Cuota semanal · Antigravity', remaining: 'disponible', used: 'Traducción estimada', perCall: 'Por solicitud', workday: '11 h al ritmo observado',
-      confidence: 'Intervalo aprox. del 95 % por solicitud', windows: 'Intervalos activos', idle: 'Inactivos', measured: 'Solicitudes medidas',
-      collecting: 'Se necesita una variación clara en al menos 3 intervalos activos y 2 inactivos. Otra actividad de la cuenta puede afectar a la estimación.',
-      offMeter: 'Cuota semanal no disponible. Comprueba tu sesión y la CLI de Antigravity.', paused: 'Activa la traducción con Antigravity para tomar muestras.',
-      trial: 'Prueba con textos de ejemplo', runTrial: 'Iniciar prueba', confirmTrial: 'Usar hasta 7 solicitudes', trialHint: 'Se usa el modelo guardado de Antigravity en todos los pasos. Deja la cuenta libre unos minutos.',
-      running: 'Midiendo la cuota semanal…', trialError: 'Sin resultados. Revisa la CLI y vuelve a intentarlo con la cuenta libre.',
-      directFa: 'Persa', directEn: 'Inglés', previous: 'Inglés + anterior', updated: 'Inglés + optimizada', localHit: 'Inglés + caché',
-      netSaved: 'Ahorro neto estimado', netExtra: 'Coste extra estimado', vsFa: 'frente al persa directo', trials: 'Pruebas completas',
-      trialLimit: 'El arranque y los retrasos del medidor pueden afectar al resultado. Repite la prueba antes de sacar conclusiones.',
       secCustom: 'Proveedores compatibles con OpenAI',
       addCustom: 'Añadir proveedor', namePh: 'Nombre (ej. DeepSeek)',
       urlPh: 'https://.../v1/chat/completions', modelPh: 'ID del modelo', keyOptPh: 'Clave API (opcional en localhost)',
@@ -299,7 +263,7 @@
     providers: ['Providers','ارائه‌دهندگان','服务商','Proveedores'],
     models: ['Model selection','انتخاب مدل','选择模型','Selección de modelos'],
     switching: ['Switch model','تغییر مدل','切换模型','Cambiar modelo'],
-    benchmark: ['Benchmark & comparison','آزمون و مقایسه','基准测试与对比','Prueba y comparación'],
+    benchmark: ['Token savings','صرفه‌جویی در توکن','节省的词元','Ahorro de tokens'],
     help: ['Guided tour','راهنمای گام‌به‌گام','使用指南','Visita guiada'],
     switchNote: ['Choose a saved model for this app. Changes apply to the next translation.','مدل ذخیره‌شده را برای همین برنامه انتخاب کن. تغییر از ترجمهٔ بعدی اعمال می‌شود.','选择此应用中已保存的模型。下次翻译时生效。','Elige un modelo guardado para esta aplicación. Se usará en la próxima traducción.'],
     apiModels: ['API models','مدل‌های API','API 模型','Modelos de API'],
@@ -319,11 +283,17 @@
     tourModels: ['Set a model ID or choose a local CLI model and effort. Save to use these settings in both apps.','شناسهٔ مدل را بنویس یا مدل خط فرمان و سطح پردازش را انتخاب کن. تنظیمات ذخیره‌شده در هر دو برنامه اعمال می‌شوند.','输入模型 ID，或选择命令行模型和推理强度。保存后两个应用共用。','Escribe el ID del modelo o elige un modelo de CLI y su esfuerzo. Al guardar se aplica en ambas aplicaciones.'],
     tourSwitch: ['Switch between saved models for this app. The provider icon in the menu is a shortcut. Your main assistant stays unchanged.','بین مدل‌های ذخیره‌شدهٔ همین برنامه جابه‌جا شو. آیکون ارائه‌دهنده در منو هم همین کار را می‌کند. مدل دستیار اصلی تغییر نمی‌کند.','切换此应用已保存的模型，也可使用菜单中的服务商图标。主助手保持不变。','Cambia de modelo en esta aplicación con el icono de proveedor o desde este panel. El asistente principal no cambia.'],
     tourUsage: ['Inspect reported tokens by day and provider. Move across the chart or use the arrow keys. Gaps indicate missing reports.','توکن‌های گزارش‌شده را به تفکیک روز و ارائه‌دهنده ببین. روی نمودار حرکت کن یا کلیدهای جهت را بزن. جای خالی یعنی گزارشی نرسیده است.','按日期和服务商查看已报告的用量。移动光标或使用方向键查看图表。空白表示无报告。','Consulta los tokens por día y proveedor. Recorre el gráfico con el cursor o las flechas. Los huecos indican datos ausentes.'],
-    tourBench: ['Compare synthetic Persian and English tasks separately from usage. A confirmed trial uses up to seven Antigravity calls. Replay this guide with the question mark.','آزمون‌های نمونهٔ فارسی و انگلیسی را جدا از مصرف واقعی مقایسه کن. هر آزمون تأییدشده تا هفت فراخوانی Antigravity مصرف می‌کند. با علامت سؤال راهنما را دوباره ببین.','单独比较波斯语和英语模拟任务。确认后每次测试最多调用七次 Antigravity。点问号可重看指南。','Compara tareas sintéticas en persa e inglés por separado. Una prueba confirmada usa hasta siete llamadas a Antigravity. Repite la guía con el signo de interrogación.'],
-    benchOnly: ['Select Antigravity in Switch model to view its weekly meter and run a trial.','در بخش تغییر مدل، Antigravity را برای دیدن سهمیهٔ هفتگی و اجرای آزمون انتخاب کن.','切换至 Antigravity 即可查看每周额度并进行测试。','Elige Antigravity en Cambiar modelo para ver su cuota semanal y ejecutar una prueba.'],
-    caution: ['Shared weekly quota. Other tasks can affect these estimates. Trial differences apply only to the sample tasks.','سهمیهٔ هفتگی مشترک است و کارهای دیگر روی برآورد اثر می‌گذارند. تفاوت‌ها فقط مربوط به نمونه‌های آزمون‌اند.','每周额度由账户共享，其他活动会影响估算。差异仅适用于样本任务。','La cuota semanal es compartida. Otras tareas pueden afectar las estimaciones. Las diferencias solo se aplican a las pruebas.'],
-    mixed: ['No consistent difference across trials','اختلاف نتایج آزمون‌ها یکدست نیست','测试结果未显示一致差异','Las pruebas no muestran una diferencia consistente'],
-    range: ['Observed net range','بازهٔ اختلاف خالص','实测净差范围','Intervalo neto observado'],
+    tourBench: ['Compare the Persian and English versions of your saved text. Counts are calculated locally.','تعداد توکن‌های متن‌های ذخیره‌شده را به فارسی و انگلیسی مقایسه کن. شمارش روی همین دستگاه انجام می‌شود.','在本地比较已保存文本的波斯语和英语版本的词元数。','Compara los tokens de tus textos guardados en persa e inglés. El cálculo se realiza en tu equipo.'],
+    fewer: ['fewer tokens with ChatTranslate','توکن کمتر با ChatTranslate','使用 ChatTranslate 节省的词元','menos tokens con ChatTranslate'],
+    extra: ['more tokens with ChatTranslate','توکن بیشتر با ChatTranslate','使用 ChatTranslate 多用的词元','más tokens con ChatTranslate'],
+    equal: ['Both versions used the same number of tokens.','تعداد توکن‌ها در هر دو زبان یکسان بود.','两个版本的词元数量相同。','Ambas versiones usaron la misma cantidad de tokens.'],
+    persianMore: ['The same text in Persian would use {n} more tokens.','همین متن به فارسی {n} توکن بیشتر مصرف می‌کرد.','同样的文本使用波斯语会多用 {n} 的词元。','El mismo texto en persa usaría un {n} más de tokens.'],
+    persianLess: ['The same text in Persian would use {n} fewer tokens.','همین متن به فارسی {n} توکن کمتر مصرف می‌کرد.','同样的文本使用波斯语会少用 {n} 的词元。','El mismo texto en persa usaría un {n} menos de tokens.'],
+    savingsNote: ['Saved text pairs only · o200k_base · Excludes translator calls','فقط متن‌های ذخیره‌شده در هر دو زبان · ⁦o200k_base⁩ · بدون مصرف خود مترجم','仅统计已保存的双语文本 · o200k_base · 不含翻译调用','Solo textos guardados en ambos idiomas · o200k_base · Sin llamadas de traducción'],
+    noSavings: ['No saved Persian–English pairs for this period.','در این بازه متنی به هر دو زبان فارسی و انگلیسی ذخیره نشده است.','此期间没有已保存的波斯语和英语文本对。','No hay textos guardados en persa e inglés en este periodo.'],
+    providerDetails: ['Translator usage details','جزئیات مصرف مترجم','翻译用量详情','Detalles del uso del traductor'],
+    tokenUnavailable: ['Token counts unavailable. If refreshing fails, run setup again while online.','شمارش توکن‌ها در دسترس نیست. اگر با تازه‌سازی درست نشد، در حالت آنلاین نصب را دوباره اجرا کنید.','无法统计词元。若刷新无效，请联网后重新运行安装程序。','Recuento de tokens no disponible. Si actualizar no funciona, vuelve a ejecutar el instalador con conexión a internet.'],
+    errConflict: ['Providers changed in another window. Close and reopen settings to retry.','ارائه‌دهندگان در پنجرهٔ دیگری تغییر کرده‌اند. تنظیمات را ببندید و دوباره باز کنید.','其他窗口已更改服务商。请关闭并重新打开设置后重试。','Los proveedores han cambiado en otra ventana. Cierra y vuelve a abrir los ajustes.'],
     coverage: ['Calls with token counts','فراخوانی‌های دارای آمار توکن','已报告用量的调用','Llamadas con recuento de tokens'],
     legacy: ['Coverage unknown for older records','پوشش آمار قدیمی مشخص نیست','早期记录的覆盖率未知','Cobertura desconocida en registros antiguos'],
     rejected: ['Rejected results','نتایج ردشده','未通过验证','Resultados rechazados'],
@@ -370,7 +340,7 @@
     copy: glyph('M9 9h11v11H9zM5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'),
     previous: glyph('m15 5-7 7 7 7'),
     next: glyph('m9 5 7 7-7 7'),
-    run: glyph('M6 3.5v17L20 12z'),
+
     Codex: glyph('m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16'),
     Antigravity: glyph('M2 18c6 0 6-13 10-13s4 13 10 13M9 16l3-4 3 4'),
     OpenRouter: glyph('M2 12h4c6 0 5-6 10-6h5m-4-4 4 4-4 4M6 12c6 0 5 6 10 6h5m-4-4 4 4-4 4'),
@@ -549,7 +519,7 @@ SOFTWARE. */
     #tour-steps .current{width:18px;background:${theme.onBg}}
     #tour-controls{display:flex;gap:16px;align-items:center}
     [dir=rtl] #tour-prev,[dir=rtl] #tour-next:not([data-finish]){scale:-1 1}
-    #tour-next,#dlg-save,#trial-run{background-color:${theme.onBg};color:${theme.onFg};box-shadow:inset 0 1px 0 #fff6}
+    #tour-next,#dlg-save{background-color:${theme.onBg};color:${theme.onFg};box-shadow:inset 0 1px 0 #fff6}
     #switch-list{display:grid;gap:8px}
     #switch-list label{display:flex;gap:12px;align-items:center;cursor:pointer;padding:12px;border-radius:16px;background:#ffffff06;border:1px solid #ffffff17}
     #switch-list label:has(:checked){background:${theme.menuSelBg};border-color:${theme.onBg}}
@@ -615,18 +585,18 @@ SOFTWARE. */
     select:disabled{color:${theme.muted};cursor:default}
     .cli-row{grid-template-columns:minmax(0,2fr) minmax(100px,1fr)}
     #cli-status{color:${theme.muted};font-size:12px}
-    #dialog:lang(fa) :is(.cli-row label,#quota,#quota small,#cli-status){font-size:15px;line-height:1.6;letter-spacing:0}
+    #dialog:lang(fa) :is(.cli-row label,#savings,#savings small,#cli-status){font-size:15px;line-height:1.6;letter-spacing:0}
     @media(max-width:420px){.cli-row{grid-template-columns:minmax(0,1fr)}}
-    #quota{display:grid;gap:8px;border-block-start:1px solid ${theme.barBorder};padding-block:12px 4px;overflow-wrap:anywhere}
-    #quota bdi{font-variant-numeric:tabular-nums}
-    #quota h3{margin:0;font-size:14px;font-weight:600}
-    #quota-metrics,#quota-compare{display:grid;gap:8px}
-    #quota-compare>div{display:grid;gap:4px}
-    #quota-compare i{display:block;height:4px;border-radius:2px;background:${theme.muted}}
-    #quota-compare .optimized i{background:${theme.onBg}}
-    #quota-net{font-weight:550;color:${theme.onBg}}
-    #trial-actions{border-block-start:1px solid ${theme.barBorder};padding-top:12px;margin-top:4px}
-    #trial-status:empty{display:none}
+    #savings{display:grid;gap:8px;padding-block:20px 16px;border-block-start:1px solid ${theme.barBorder};overflow-wrap:anywhere}
+    #savings h3{margin:0;font:inherit;font-size:16px;font-weight:600;line-height:1.5}
+    #savings-total{display:block;font-size:36px;font-weight:600;color:${theme.onBg};line-height:1.25;width:fit-content}
+    #savings[data-extra=true] #savings-total{color:${theme.danger}}
+    #savings p{margin:0;font-size:15px;line-height:1.6}
+    #savings small{margin-block-start:8px;line-height:1.6}
+    #usage-details{border-block-start:1px solid ${theme.barBorder};padding-block:8px}
+    #usage-details summary{cursor:pointer;padding-block:8px;font-weight:600}
+    #usage-details summary:focus-visible{outline:2px solid ${theme.focus};outline-offset:2px}
+    #usage-details summary:hover{color:${theme.onBg}}
     input::placeholder{color:${theme.muted};opacity:1}
     .seg{display:flex;flex-wrap:wrap;gap:4px;background:#0003;border-radius:14px;padding:4px}
     .seg label{flex:1;display:grid;place-items:center;position:relative;padding:6px 8px;border-radius:10px;font-size:13px;cursor:pointer}
@@ -674,7 +644,14 @@ SOFTWARE. */
         <div class="row"><select id="usage-period">${[7,30,90].map(days=>`<option value="${days}"></option>`).join('')}</select>
           ${action('usage-refresh','retry')}</div>
         <div id="usage-status" role="status"></div>
-        <div id="usage-data" hidden>
+        <section id="savings" hidden aria-live="polite">
+          <h3><bdi dir="ltr" id="savings-total"></bdi><span id="savings-label"></span></h3>
+          <p id="savings-compare"></p>
+          <small id="savings-note"></small>
+        </section>
+        <details id="usage-details" hidden>
+          <summary></summary>
+        <div id="usage-data">
           <small id="usage-caption"></small><div id="usage-summary"></div>
           <div id="usage-chart">
             <svg id="usage-plot" aria-hidden="true"></svg>
@@ -686,18 +663,7 @@ SOFTWARE. */
           <div id="usage-split"></div><div id="usage-providers"></div>
           <small id="usage-note"></small>
         </div>
-        <section id="quota" hidden aria-labelledby="quota-label">
-          <div class="row"><h3 id="quota-label"></h3><bdi id="quota-model" dir="ltr"></bdi></div>
-          <small id="quota-balance"></small>
-          <div id="quota-metrics"></div>
-          <small id="quota-samples"></small>
-          <small id="quota-hint"></small><small id="caution"></small>
-          <div class="row" id="trial-actions"><h3 id="trial-title"></h3><button type="button" id="trial-run"></button></div>
-          <small id="trial-status" role="status"></small>
-          <div id="quota-compare"></div>
-          <div class="row" id="quota-net"></div>
-          <small id="trial-range"></small><small id="trial-info"></small>
-        </section>
+        </details>
       </div>
       <div class="dlg-body" id="settings-body">
         <div class="group" id="general">
@@ -1246,7 +1212,8 @@ SOFTWARE. */
   if (seed.length) setTimeout(() => postStore({type: 'save', seed: seed.slice(0, 1000)}), 200)
 
   // Settings popup state & handlers
-  let draftCustom = []
+  let draftCustom = [], previousCustom = []
+  const profile = ({name, url, model}) => ({name, url, model})
   let clearedKeys = new Set()
 
   function renderCustomList() {
@@ -1304,7 +1271,7 @@ SOFTWARE. */
     $('#switch-list').ariaLabel = tr('switching')
     $('#usage-period').ariaLabel = tr('period')
     $('#usage-caption').textContent = tr('both')
-    $('#caution').textContent = tr('caution')
+    $('#usage-details summary').textContent = tr('providerDetails')
     $('#sec-lang').textContent = tr('secLang')
     $('#lbl-ui-lang').textContent = tr('uiLang')
     $('#lbl-chat-lang').textContent = tr('chatLang')
@@ -1406,85 +1373,13 @@ SOFTWARE. */
     modNv.value = bm.NVIDIA || 'qwen/qwen4-35b-a3b'
     populateCli()
     draftCustom = (providerInfo.custom || []).map(c => ({...c}))
+    previousCustom = draftCustom.map(profile)
     renderCustomList()
   }
 
   const usagePanel = $('#usage'), refresh = $('#usage-refresh')
   const scrub = $('#usage-day'), plot = $('#usage-plot'), usageStatus = $('#usage-status')
   let historyData, period = 7, usageRequest = 0
-  let trialPending = false, trialArmed = false, trialError = false
-
-  function drawQuota(locale, number) {
-    const q = historyData?.quota, stats = q?.periods?.[period]
-    $('#quota').hidden = panel !== 'benchmark' || !q || provider.value !== 'Antigravity'
-    if ($('#quota').hidden) return
-    const percent = new Intl.NumberFormat(locale, {style:'percent', maximumSignificantDigits:3}).format
-    const pct = points => percent(points / 100)
-    const metric = (label, amount) => '<div class="row"><span>' + tr(label) + '</span><bdi dir="ltr">' + pct(amount) + '</bdi></div>'
-    $('#quota-label').textContent = tr('weekly')
-    $('#quota-model').textContent = q.model + (q.effort && !q.model.endsWith('-' + q.effort) ? ' · ' + q.effort : '')
-    const at = q.meter && new Intl.DateTimeFormat(locale, {dateStyle:'short',timeStyle:'short',timeZone:uiLang==='fa'?'Asia/Tehran':undefined}).format(q.meter.at * 1000)
-    const isolated = text => {
-      const bdi = document.createElement('bdi')
-      bdi.dir = 'ltr'
-      bdi.textContent = text
-      return bdi
-    }
-    if (q.meter) $('#quota-balance').replaceChildren(isolated(q.meter.group), ' · ', isolated(percent(q.meter.remaining)), ' ', tr('remaining'), ' · ', at)
-    $('#quota-balance').hidden = !q.meter
-    const ready = stats?.perCall > 0
-    $('#quota-metrics').innerHTML = ready ? metric('used', stats.total) + metric('perCall', stats.perCall) + metric('workday', stats.hours11) : ''
-    $('#quota-samples').textContent = stats ? [tr('windows') + ' ' + number(stats.windows), tr('idle') + ' ' + number(stats.idle),
-      tr('measured') + ' ' + number(stats.measured) + '/' + number(stats.calls)].join(' · ') : ''
-    if (ready) $('#quota-hint').replaceChildren(tr('confidence') + '  ', isolated(pct(stats.low) + ' – ' + pct(stats.high)))
-    else $('#quota-hint').textContent = !q.available || q.error ? tr('offMeter') : on ? tr('collecting') : tr('paused')
-    const compare = stats?.comparison, busy = trialPending || q.running
-    $('#trial-title').textContent = tr('trial')
-    $('#trial-run').disabled = !!busy || !q.available
-    $('#trial-run').ariaLabel = tr(trialArmed ? 'confirmTrial' : 'runTrial')
-    $('#trial-run').innerHTML = busy ? ICONS.spinner : trialArmed ? ICONS.save : ICONS.run
-    $('#trial-status').textContent = busy ? tr('running') : trialError ? tr('trialError') : ''
-    $('#trial-info').textContent = tr('confirmTrial') + ' · ' + (compare ? tr('trials') + ' ' + number(compare.count) + ' · ' : '') +
-      (compare?.count === 1 && !trialArmed ? tr('trialLimit') : tr('trialHint'))
-    $('#quota-net').hidden = $('#quota-compare').hidden = !compare
-    $('#trial-range').hidden = !compare || compare.count < 2 || !Number.isFinite(compare.netMin) || !Number.isFinite(compare.netMax)
-    if (!$('#trial-range').hidden) $('#trial-range').replaceChildren(tr('range') + '  ', isolated(pct(compare.netMin) + ' – ' + pct(compare.netMax)))
-    if (!compare) return
-    const entries = [['directFa',compare.fa],['directEn',compare.en],['previous',compare.en + compare.previous],
-      ['updated',compare.en + compare.updated],['localHit',compare.en + compare.cache]]
-    const peak = Math.max(Number.EPSILON, ...entries.map(([,v]) => v))
-    $('#quota-compare').innerHTML = entries.map(([label, amount]) =>
-      '<div class="' + (label === 'updated' ? 'optimized' : '') + '">' + metric(label, amount) +
-      '<i aria-hidden="true" style="width:' + (amount * 100 / peak) + '%"></i></div>').join('')
-    const mixed = !compare.net || (compare.netMin <= 0 && compare.netMax >= 0)
-    $('#quota-net').style.color = mixed ? theme.muted : compare.net < 0 ? theme.danger : theme.onBg
-    if (mixed) $('#quota-net').textContent = tr('mixed')
-    else $('#quota-net').replaceChildren(tr(compare.net < 0 ? 'netExtra' : 'netSaved'), isolated(pct(Math.abs(compare.net))), tr('vsFa'))
-  }
-
-  $('#trial-run').onclick = async () => {
-    if (trialPending || !historyData?.quota) return
-    trialError = false
-    if (!trialArmed) {
-      trialArmed = true
-      $('#trial-run').ariaLabel = tr('confirmTrial')
-      $('#trial-run').innerHTML = ICONS.save
-      $('#trial-status').textContent = tr('confirmTrial') + ' · ' + tr('trialHint')
-      $('#trial-run').focus()
-      return
-    }
-    trialArmed = false
-    trialPending = true
-    const {model, effort} = historyData.quota
-    $('#trial-run').disabled = true
-    $('#trial-run').innerHTML = ICONS.spinner
-    $('#trial-status').textContent = tr('running')
-    const result = await callStore({type: 'benchmark', selection: [model, effort || '']}, 1200000)
-    trialPending = false
-    trialError = !result.ok
-    historyData = null
-    if (!backdrop.hidden && !usagePanel.hidden) await loadUsage()
-  }
 
   let panel, tourIndex, openedFrom, newInstall
   const steps = [
@@ -1495,7 +1390,7 @@ SOFTWARE. */
     ['models','tourModels','models','Codex','Antigravity'],
     ['switching','tourSwitch','switching','OpenRouter','NVIDIA'],
     ['usage','tourUsage','usage','retry'],
-    ['benchmark','tourBench','benchmark','run','help'],
+    ['benchmark','tourBench','benchmark','help'],
   ]
   function tourStep(index) {
     tourIndex = index
@@ -1574,7 +1469,6 @@ SOFTWARE. */
     }
     const body = $('.dlg-body:not([hidden])')
     body.scrollTop = 0
-    trialArmed = false
     if (data) {
       if (historyData || refresh.disabled) drawUsage()
       else loadUsage()
@@ -1587,7 +1481,6 @@ SOFTWARE. */
 
   async function loadUsage() {
     const request = ++usageRequest
-    trialArmed = false
     historyData = null
     refresh.disabled = true
     usagePanel.dataset.loading = 'true'
@@ -1596,7 +1489,7 @@ SOFTWARE. */
     $('#usage-note').textContent = tr('usageNote')
     usageStatus.textContent = tr('loading')
     drawUsage()
-    const result = await callStore({type: 'usage'}, 5000)
+    const result = await callStore({type: 'usage'}, 15000)
     if (request !== usageRequest) return
     refresh.disabled = false
     usagePanel.dataset.loading = 'false'
@@ -1605,33 +1498,65 @@ SOFTWARE. */
     drawUsage()
   }
 
+  function drawSavings(start, locale) {
+    const {today, pairs} = historyData
+    if (pairs === null) usageStatus.textContent = tr('tokenUnavailable')
+    if (!Array.isArray(pairs)) return
+    let fa = 0, en = 0
+    for (const row of pairs) {
+      if (!row || typeof row.day !== 'string' || !Number.isSafeInteger(row.fa) ||
+          !Number.isSafeInteger(row.en) || row.fa <= 0 || row.en <= 0) return
+      if (row.day < start || row.day > today) continue
+      fa += row.fa
+      en += row.en
+    }
+    if (!fa) {
+      usageStatus.textContent = tr('noSavings')
+      return
+    }
+    const percent = new Intl.NumberFormat(locale, {style:'percent', maximumFractionDigits:1}).format
+    const diff = fa - en
+    const change = base => Math.abs(diff) / base < 0.0005 ? '<' + percent(0.001) : percent(Math.abs(diff) / base)
+    $('#savings').dataset.extra = String(diff < 0)
+    $('#savings-total').textContent = diff ? change(fa) : percent(0)
+    $('#savings-label').textContent = tr(diff > 0 ? 'fewer' : diff < 0 ? 'extra' : 'equal')
+    const compare = $('#savings-compare')
+    compare.hidden = !diff
+    if (diff) {
+      const [before, after] = tr(diff > 0 ? 'persianMore' : 'persianLess').split('{n}')
+      const amount = document.createElement('bdi')
+      amount.dir = 'ltr'
+      amount.textContent = change(en)
+      compare.replaceChildren(before, amount, after)
+    }
+    $('#savings-note').textContent = tr('savingsNote')
+    usageStatus.hidden = true
+    $('#savings').hidden = false
+  }
+
   function drawUsage() {
     const locale = uiLang === 'fa' ? 'fa-IR' : uiLang
     const number = new Intl.NumberFormat(locale).format
-    drawQuota(locale, number)
+    $('#savings').hidden = true
     for (const option of $('#usage-period').options) option.textContent = number(+option.value) + ' ' + tr('days')
     $('#usage-period').value = period
-    $('#usage-data').hidden = true
+    $('#usage-details').hidden = true
     usageStatus.hidden = false
     if (!historyData) return
-    if (panel === 'benchmark') {
-      usageStatus.hidden = !$('#quota').hidden
-      usageStatus.textContent = tr(provider.value === 'Antigravity' ? 'offMeter' : 'benchOnly')
-      return
-    }
-    const rows = new Map(historyData.days.map(d => [d.day, d]))
     const end = Date.parse(historyData.today + 'T12:00Z')
+    usageStatus.textContent = tr('unavailable')
+    if (!Number.isFinite(end)) return
+    const start = new Date(end - (period - 1) * 86400000).toISOString().slice(0, 10)
+    drawSavings(start, locale)
+    if (panel === 'benchmark') return
+    const rows = new Map(historyData.days.map(d => [d.day, d]))
     const days = Array.from({length: period}, (_, i) => {
       const date = new Date(end - (period - 1 - i) * 86400000)
       return {date, row: rows.get(date.toISOString().slice(0, 10))}
     })
     const last = days.findLastIndex(d => d.row)
-    $('#usage-data').hidden = last < 0
-    usageStatus.hidden = last >= 0
-    if (last < 0) {
-      usageStatus.textContent = tr('empty')
-      return
-    }
+    if (last < 0) return
+    $('#usage-details').hidden = false
     // The bridge already chose the local date. Keep the calendar day stable across time zones.
     const dateFormat = new Intl.DateTimeFormat(locale, {month:'short', day:'numeric', timeZone:'UTC'}).format
     const sum = key => days.reduce((n, d) => n + (d.row?.[key] || 0), 0)
@@ -1729,10 +1654,9 @@ SOFTWARE. */
   }
   $('#usage-period').onchange = e => {
     period = +e.target.value
-    trialArmed = false
     drawUsage()
   }
-  refresh.onclick = () => { if (!trialPending) loadUsage() }
+  refresh.onclick = loadUsage
 
   function openSettings(key = 'settings', first = false) {
     newInstall = first
@@ -1788,7 +1712,7 @@ SOFTWARE. */
     cliLoading = false
     cliData = null
     usageRequest++
-    refresh.disabled = trialArmed = false
+    refresh.disabled = false
     historyData = null
     if (newInstall) saveAppState()
     keyOr.value = keyNv.value = cKey.value = ''
@@ -1815,8 +1739,9 @@ SOFTWARE. */
         e.preventDefault(); e.stopImmediatePropagation(); closeSettings(); return
       }
       if (ev === 'keydown' && e.key === 'Tab') {
-        const focusables = [...dialog.querySelectorAll(':is(button,input,select):not([hidden]):not(:disabled)')]
+        const focusables = [...dialog.querySelectorAll(':is(button,input,select,summary):not([hidden]):not(:disabled)')]
           .filter(el => el.getClientRects().length && !el.closest('[inert]') &&
+            (el.tagName === 'SUMMARY' || !el.closest('details:not([open])')) &&
             (el.type !== 'radio' || el.checked || !el.closest('[role=radiogroup]')?.querySelector(':checked')))
         if (focusables.length) {
           const idx = focusables.indexOf(modalUi.activeElement)
@@ -1840,7 +1765,9 @@ SOFTWARE. */
     const existing = draftCustom.find(c => c.name.toLowerCase() === name.toLowerCase())
     if (!existing && draftCustom.length >= 20) { dlgMsg.className = 'dlg-msg err'; dlgMsg.textContent = tr('errSize'); return }
     draftCustom = draftCustom.filter(c => c.name.toLowerCase() !== name.toLowerCase())
-    draftCustom.push({name, url, model, hasKey: !!newKey, newKey})
+    const sameEndpoint = existing?.url === url
+    draftCustom.push({name, url, model, hasKey: sameEndpoint && existing.hasKey,
+      newKey: newKey || (sameEndpoint ? existing.newKey : '')})
     cName.value = cUrl.value = cModel.value = cKey.value = ''
     dlgMsg.className = 'dlg-msg'; dlgMsg.textContent = ''
     renderCustomList()
@@ -1877,7 +1804,11 @@ SOFTWARE. */
       dlgMsg.textContent = tr('errModel')
       return
     }
-    const customPayload = draftCustom.map(({name, url, model}) => ({name, url, model}))
+    const custom = draftCustom.map(profile)
+    const editCustom = draftCustom.some(c => c.newKey) || JSON.stringify(custom) !== JSON.stringify(previousCustom)
+    const saved = providerInfo.builtinModels || providerMap
+    if (builtinModels.OpenRouter === (saved.OpenRouter || 'openrouter/free')) delete builtinModels.OpenRouter
+    if (builtinModels.NVIDIA === (saved.NVIDIA || 'qwen/qwen4-35b-a3b')) delete builtinModels.NVIDIA
     const efforts = {Codex: $('#effort-cdx').value, Antigravity: $('#effort-agy').value}
     for (const [name] of cliFields) {
       if (!cliEdited.has(name)) { delete builtinModels[name]; delete efforts[name] }
@@ -1894,7 +1825,8 @@ SOFTWARE. */
     dlgMsg.className = 'dlg-msg'
     dlgMsg.textContent = tr('saving')
     let res
-    try { res = await callStore({type: 'saveConfig', builtinModels, efforts, custom: customPayload, keys: keysPayload}) }
+    try { res = await callStore({type: 'saveConfig', builtinModels, efforts, keys: keysPayload,
+      ...(editCustom ? {custom, previousCustom} : {})}) }
     finally {
       dlgSave.disabled = $('#settings-body').inert = $('#rail').inert = false
       dlgClose.removeAttribute('aria-disabled')
@@ -1902,6 +1834,7 @@ SOFTWARE. */
       dlgSave.focus()
     }
     if (!res.ok || !res.providers) {
+      if (res.error === 'conflict' && res.providers) providerInfo.custom = res.providers.custom
       dlgMsg.className = 'dlg-msg err'
       dlgMsg.textContent = reason(new Error(res.error || 'error'))
       return
@@ -2264,7 +2197,7 @@ SOFTWARE. */
     const map = {
       tokens: 'errTokens', language: 'errLang', sensitive: 'errSensitive',
       size: 'errSize', timeout: 'errTimeout', incomplete: 'errIncomplete',
-      auth: 'errAuth', url: 'errUrl', model: 'errModel',
+      auth: 'errAuth', url: 'errUrl', model: 'errModel', conflict: 'errConflict',
     }
     if (map[e.message]) return tr(map[e.message])
     return /^HTTP \d+$/.test(e.message) ? e.message : tr('errGeneric')
@@ -2366,7 +2299,7 @@ SOFTWARE. */
     if (!el || (!rows.has(el) && !el.getClientRects().length) || host.contains(el) || modalHost.contains(el)) return false
     if (el.closest(userSkip + ',[data-chat-fa],[data-chat-translate],details:not([open]),[data-testid=worked-for-collapsible],' + qaChromeTidSel)) return false
     if (!t3 && isAntigravityWorkedFor(el)) return false
-    if (rows.has(el)) return true
+    if (rows.get(el)?.kind === 'qa') return true
     const hasPrompt = !!el.querySelector('h1,h2,h3,h4,h5,h6,legend,[role=heading],p,.chat-markdown')
     const hasChoice = [...(el.matches(qaInteractiveSel) ? [el] : []), ...el.querySelectorAll(qaInteractiveSel)].some(ctrl => {
       if (ctrl.closest(qaChromeTidSel)) return false
@@ -3239,22 +3172,23 @@ SOFTWARE. */
     if (isLexical) return pasteIntoSelection(el, text)
     return document.execCommand('insertText', false, text)
   }
-  function isLabeledSendButton(btn) {
-    if (!btn || btn.disabled) return false
-    return /^(send|submit|queue|steer|ارسال|发送|enviar)(\b| |$)/i.test(btn.ariaLabel || btn.title || '') ||
-      /^(?:input-)?(?:send|submit)(?:-message)?-button$/.test(btn.dataset.testid || '')
-  }
-  function isSendButton(btn) {
-    if (!btn || btn.disabled) return false
-    return isLabeledSendButton(btn) || btn.getAttribute('type') === 'submit'
+  const requestSelector = qaCandidateSel + ',[data-v2-item-type$="_request"]'
+  function isSendButton(btn, box, includeDisabled = false) {
+    if (!btn || (!includeDisabled && (btn.disabled || btn.getAttribute('aria-disabled') === 'true')) ||
+        btn.closest(composer) !== box || box.contains(btn.closest(requestSelector))) return false
+    const label = (btn.ariaLabel || btn.title || btn.value || btn.textContent || '').trim()
+    if (/^(send|submit)\s+(an?\s+)?(answer|approval|response)\b/i.test(label)) return false
+    return /^(?:send|queue|steer|ارسال|发送|enviar)(?:\s|$)|^submit(?: message| prompt)?(?:\s*\(.*\))?$/i.test(label) ||
+      /^(?:input-)?(?:send|submit)(?:-message)?-button$/.test(btn.dataset.testid || '') ||
+      (!label && btn.getAttribute('type') === 'submit')
   }
   function findSendButton(box) {
     if (!box) return null
     let fallback = null
     for (const b of box.querySelectorAll('button,[role=button]')) {
-      if (host.contains(b) || b.disabled) continue
-      if (isLabeledSendButton(b)) return b
-      if (!fallback && b.getAttribute('type') === 'submit') fallback = b
+      if (host.contains(b) || !isSendButton(b, box)) continue
+      if (b.ariaLabel || b.title || b.dataset.testid || b.textContent.trim()) return b
+      fallback ||= b
     }
     return fallback
   }
@@ -3307,7 +3241,7 @@ SOFTWARE. */
         status.textContent = ''
         lastSendAt = Date.now()
         replay = true
-        const submitBtn = (button?.isConnected && !button.disabled && box.contains(button)) ? button : findSendButton(box)
+        const submitBtn = isSendButton(button, box) ? button : findSendButton(box)
         if (submitBtn && !key?.ctrlKey && !key?.metaKey) submitBtn.click()
         else el.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, ...key}))
         return
@@ -3326,8 +3260,8 @@ SOFTWARE. */
       const expected = normalize(widgets.length ? after.join(' ') : after)
       const currentText = () => widgets.length ? editableText(el).map(n => n.data).join(' ') : read(el)
       const replaced = currentText()
-      const canSubmit = () => !(button?.isConnected && button.disabled || box.querySelector('button[type=submit]:disabled')) ||
-        !!findSendButton(box)
+      const canSubmit = () => ![...box.querySelectorAll('button:disabled,[aria-disabled=true]')]
+        .some(b => isSendButton(b, box, true)) || !!findSendButton(box)
       // Plain text needs one editor commit. Rich drafts can remount chips after 30ms.
       await new Promise(resolve => setTimeout(resolve, widgets.length ? 40 : 16))
       // File chips can already be empty at the first read. Verify their original signatures after hydration.
@@ -3357,7 +3291,7 @@ SOFTWARE. */
       watchComposer(box)
       lastSendAt = Date.now()
       replay = true
-      const submitBtn = (button?.isConnected && !button.disabled && box.contains(button)) ? button : findSendButton(box)
+      const submitBtn = isSendButton(button, box) ? button : findSendButton(box)
       if (submitBtn && !key?.ctrlKey && !key?.metaKey) submitBtn.click()
       else el.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, ...key}))
       if (job.destination) setTimeout(() => {
@@ -3390,15 +3324,15 @@ SOFTWARE. */
   function intercept(e) {
     if (!on || replay || host.contains(e.target)) return
     const box = t3 ? e.target.closest?.(composer) : activeBox
-    if (!box?.contains(e.target) || box.closest(inactive)) return
+    if (!box?.contains(e.target) || box.closest(inactive) || box.contains(e.target.closest?.(requestSelector))) return
     const el = box.querySelector(editor)
     if (!el) return
     let button
     if (e.type === 'keydown') {
       if (!el.contains(e.target) || e.key !== 'Enter' || e.shiftKey || e.altKey || e.isComposing || el.getAttribute('aria-expanded') === 'true' || el.hasAttribute('aria-activedescendant')) return
-    } else if (e.type === 'click') {
-      button = e.target.closest('button,[role=button]')
-      if (!isSendButton(button)) return
+    } else if (e.type === 'click' || e.submitter) {
+      button = e.submitter || e.target.closest('button,[role=button]')
+      if (!isSendButton(button, box)) return
     }
     if (t3 && !sending && (box !== activeBox || thread !== threadKey())) {
       tick(box)
@@ -3464,23 +3398,30 @@ SOFTWARE. */
     const parsed = nodes.map(n => {
       const prev = rows.get(n)
       const side = paneId(n)
-      if (prev && prev.side === side && !prev.changedDOM && !prev.observer.takeRecords().length) return {node: n, fast: prev, id: prev.id}
-      return {node: n, prev, side}
+      const hostId = n.dataset.messageId ?? n.closest('[data-step-index]')?.dataset.stepIndex
+      if (prev && prev.side === side && prev.hostId === hostId && prev.kind === (nodeMeta.get(n)?.kind || 'reply') &&
+          !prev.changedDOM && !prev.observer.takeRecords().length) return {node: n, fast: prev, id: prev.id}
+      return {node: n, prev, side, hostId}
     })
     // Pre-compute message for hash-keyed nodes so keys/anchor/lastSeenIdx hash the exact same prose as seenIds/tail.
-    const usedKeys = new Map()
+    // Reserve existing choices even when an identical card is inserted earlier in the DOM.
+    const usedKeys = new Set(parsed.map(item => item.fast?.id ?? item.prev?.id))
+    const nextSuffix = new Map()
     const keys = parsed.map(item => {
-      if (item.fast) {
-        usedKeys.set(item.id, (usedKeys.get(item.id) || 0) + 1)
-        return item.id
-      }
+      if (item.fast) return item.id
       const kind = nodeMeta.get(item.node)?.kind
       const needsHash = kind === 'qa' || kind === 'subagent' || kind === 'thinking' || (!item.node.dataset.messageId && !item.node.closest('[data-step-index]'))
       if (needsHash) item.preMsg = answer(item.node)
       const base = (item.side ? 'side:' + item.side + ':' : '') + nodeKey(item.node, item.preMsg || null)
-      const seenCount = usedKeys.get(base) || 0
-      usedKeys.set(base, seenCount + 1)
-      return seenCount && (kind === 'qa' || kind === 'subagent' || kind === 'thinking') ? `${base}#${seenCount}` : base
+      if (kind !== 'qa' && kind !== 'subagent' && kind !== 'thinking') return base
+      item.base = base
+      if (item.prev?.base === base) return item.prev.id
+      let suffix = nextSuffix.get(base) || 0
+      let id = base
+      while (usedKeys.has(id)) id = `${base}#${++suffix}`
+      nextSuffix.set(base, suffix)
+      usedKeys.add(id)
+      return id
     })
     const anchor = keys.indexOf(tail)
     const lastSeenIdx = keys.findLastIndex(k => seenIds.has(k))
@@ -3494,7 +3435,14 @@ SOFTWARE. */
     parsed.forEach((item, i) => {
       const {node, fast, prev} = item
       const isReply = (nodeMeta.get(node)?.kind || 'reply') === 'reply'
-      if (fast) { if (isReply) lastRenderedId = item.id; renderedCount++; return }
+      if (fast) {
+        if (isReply) {
+          lastRenderedId = item.id
+          fast.final = t3 ? node.classList.contains('pb-4') : i === lastReplyIdx
+        }
+        renderedCount++
+        return
+      }
       if (prev) prev.changedDOM = false
       for (const control of node.querySelectorAll('[data-chat-translate]')) {
         if (control !== prev?.control) control.remove()
@@ -3521,7 +3469,7 @@ SOFTWARE. */
       const message = item.preMsg !== undefined ? item.preMsg : answer(node)
       const id = keys[i].startsWith('h:') && message ? 'h:' + hashText(message.text.slice(0, 120)) : keys[i]
       keys[i] = id
-      if (prev && message && prev.text === message.text && prev.id === id && prev.control.isConnected &&
+      if (prev && message && prev.text === message.text && prev.id === id && prev.hostId === item.hostId && prev.control.isConnected &&
           (prev.state !== 'ready' || message.blocks.every(b => layers.get(b.el)?.html === b.el.innerHTML))) {
         if (isReply) lastRenderedId = id
         renderedCount++
@@ -3551,6 +3499,8 @@ SOFTWARE. */
       const fresh = unseenOnKnown || (!baseline && (wasEmpty || !!prev || (old ? old !== message.text :
         (isReply ? (refAnchor >= 0 ? i > refAnchor : hadNoSeen) : true))))
       const row = addRow(message, fresh && (!item.side || visiblePanes.has(item.side)), id)
+      row.hostId = item.hostId
+      row.base = item.base
       row.side = item.side
       row.final = isReply ? (t3 ? node.classList.contains('pb-4') : i === lastReplyIdx) : true
       if (unseenOnKnown && (row.final || i < nodes.length - 1)) row.changed = 0

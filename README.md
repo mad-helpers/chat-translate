@@ -12,7 +12,7 @@ ChatTranslate puts translation inside **T3 Code** and **Antigravity** on Windows
 
 [![The same 75 prompts and 894 reply blocks used 90,342 tokens in Persian and 69,065 in English, a 23.6% reduction before translation overhead.](docs/benchmarks/01-paired-text.png)](docs/benchmarks/01-paired-text.png)
 
-In real coding chats, English used **23.6% fewer tokens** than Persian — letting you save up to **~25% on your main coding chat's token usage** when translating with a free API key, local Ollama, or a separate lightweight model. On Antigravity (`gemini-helium-low`), clean-window calls averaged **0.0074%** of a weekly quota each (~1.2%/day across 804 calls over 5 days).
+The **Token savings** panel compares Persian and English token totals from your own saved translations. The historical charts below cover a separate experiment. In one sample, the English text used 23.6% fewer tokens than the Persian text before translation overhead. Shared account readings cannot isolate the quota saved by ChatTranslate.
 
 [View all nine charts (PDF)](docs/benchmarks/ChatTranslate-Benchmarks.pdf) · [Methods, sample prompts and data](docs/benchmarks/README.md)
 
@@ -98,7 +98,7 @@ The toolbar runs inside the desktop app. A Python bridge handles translation and
 - Windows 10 or 11. The installer automatically detects Python 3.10+ (or installs Python 3.12 per-user via `winget` if missing) and creates a private isolated environment at `%LOCALAPPDATA%\ChatTranslate\venv`.
 - One or both desktop apps at their standard per-user paths below. The bridge checks executable paths and relies on the apps' current page structure.
 - One working provider. Hosted services can require an account, API key and paid quota. Local CLI providers require a compatible CLI and its own sign-in.
-- [Runtime dependencies](requirements.txt) (installed automatically into the private venv) include Requests, psutil, pywin32, `markdown-it-py` (used for background reply pre-translation) and websockets 15 or later. The bridge uses the [explicit WebSocket proxy setting](https://websockets.readthedocs.io/en/stable/project/changelog.html) for local connections.
+- [Runtime dependencies](requirements.txt) (installed automatically into the private venv) include Requests, psutil, pywin32, tiktoken, `markdown-it-py` (used for background reply pre-translation) and websockets 15 or later. The bridge uses the [explicit WebSocket proxy setting](https://websockets.readthedocs.io/en/stable/project/changelog.html) for local connections.
 
 | Desktop app | Expected executable |
 | --- | --- |
@@ -161,7 +161,7 @@ The model lists come from the Codex model cache and `agy models`. The latter can
 
 ## Tracking translation usage
 
-Open **Settings → Usage** in either app. Select **7**, **30** or **90 days** through today. Move the pointer across the chart or focus it and use the arrow keys to inspect a day. Refresh reads the local database. Returning to Settings preserves unsaved fields.
+Open **Settings → Usage** in either app. Select **7**, **30** or **90 days** through today. Expand **Translator usage details** for provider statistics. Move the pointer across the chart or focus it and use the arrow keys to inspect a day. Refresh reads the local database. Returning to Settings preserves unsaved fields.
 
 Usage counts returned translation calls by provider, including rejected results. It separates outgoing prompts from replies and shows how many calls included complete token counts. Earlier versions recorded totals without tracking reporting coverage. Missing counts appear as a dash. Periods with incomplete cache reporting omit the cache percentage and input split.
 
@@ -176,19 +176,15 @@ Run `python bridge.py --usage` from the project folder. This reads local counter
 
 Smart and Auto group pending replies within a conversation and skip duplicate blocks. Ready replies can share a request up to 16 blocks and 4,500 characters. A larger block travels separately. The bridge combines adjacent protected fragments into one placeholder and restores their exact contents locally. Concurrent identical drafts on the same provider can share the first successful result.
 
-Failed background work gets one delayed retry before it waits for an explicit request or a return to the conversation. Manual mode avoids automatic reply translation. Prompt and reply workers stay separate. Antigravity normally rotates after eight turns and can reuse a recent, cache-heavy session for up to twelve.
+Failed background work gets one delayed retry before it waits for an explicit request or a return to the conversation. Manual mode avoids automatic reply translation. Prompt and reply workers stay separate. Antigravity normally rotates after eight turns and can reuse a recent, cache-heavy session for up to 18 turns.
 
-### Weekly quota calibration
+### Token savings
 
-Select **Antigravity** in **Switch model** and open **Benchmark & comparison**. The quota section applies only to the saved Antigravity translation model, effort and local sign-in. Its balance is the last successful weekly reading, with a timestamp. Changing sign-in metadata may restart calibration. Codex, API limits and separate Antigravity pools are never combined.
+**Usage** and **Token savings** compare the same saved text in Persian and English. ChatTranslate uses the local `o200k_base` tokenizer for both languages. If the Persian total is 125 tokens and the English total is 100, English saves 20% relative to Persian. The same text in Persian would use 25% more tokens relative to English. The panel also reports ties and increases.
 
-While Antigravity translation is on, the bridge checks `agy usage --json` in the background. It waits after translations, skips resets and mixed profiles, and stops polling after two idle intervals until new activity. Sampling sends no prompts. The local database retains roughly 90 days of call times, character counts, directions, a profile fingerprint, meter changes and trial results. The calibration tables contain no chat text.
+The comparison counts each retained translation once by its last saved date, across both apps. It includes Persian prompts translated to English and English text translated to Persian, including selected passages. It strips internal formatting markers and skips unchanged or unmatched entries. Repeated cache hits and unsaved content are outside the sample. This measures text length, excluding translation calls, repeated context and tools. Provider tokenizers and billed usage can differ.
 
-After at least three active and two idle intervals with a detectable signal, the panel estimates the share of one weekly allowance used per call and across the selected period. It subtracts the idle rate and scales the observed pace to 11 hours. The approximate 95% interval describes sampling variation in cost per call. Other clients, delayed reporting and differences in workload can bias the estimate. A long range can span multiple weekly allowances.
-
-**Run benchmark** requires a second click and can spend up to seven Antigravity model calls. Leave the account idle for several minutes. Equivalent Persian and English tasks run on the saved translation model. Fixed synthetic prompts and replies compare the previous separate translation requests with the current batched version and a local memory replay. Successful trials alternate short and longer examples. Benchmark traffic is excluded from ordinary translation statistics. If the meter cannot resolve the changes or another translation overlaps, the trial can consume quota without recording a comparison.
-
-The chart adds the English task cost to each translation method. With multiple paired trials, the range shows the smallest and largest observed differences in weekly quota. A range crossing zero means the trials disagreed on which approach cost less. Net savings equal the direct Persian cost minus the English task and optimized translation costs. Treat this as a same-model experiment. When your main assistant uses another account or quota pool, compare the two allowances separately.
+Setup downloads the verified tokenizer vocabulary once. Both panels reuse the same local totals until new data arrives or the day changes. A short-lived process counts tokens on demand. Refresh makes no model requests. If token counts remain unavailable, run setup again while online.
 
 ## Security and privacy architecture
 
@@ -205,7 +201,7 @@ The chart adds the English task cost to each translation method. With multiple p
 | --- | --- |
 | [chat.js](chat.js) | Toolbar, Settings, editor handling, reply queue, original text restoration and RTL/BiDi rendering |
 | [bridge.py](bridge.py) | Window discovery, CDP bindings, request scheduling, SQLite cache, usage and app state |
-| [quota.py](quota.py) | Antigravity weekly meter, idle controls, interval estimates and synthetic benchmark |
+| [token_counts.py](token_counts.py) | Local Persian and English token comparison |
 | [translate.py](translate.py) | Prompt construction, masking, validation, DPAPI, provider configuration, HTTP clients and CLI workers |
 | [launch.py](launch.py) | Starts the installed bridge and launches the chosen desktop app with loopback debugging |
 | [install.ps1](install.ps1) | One-line or local per-user installation, auto-Python, isolated venv, shortcuts, Apps entry and bridge startup |
@@ -222,7 +218,7 @@ Or run the uninstaller directly from PowerShell (add `-KeepData` to keep `cache.
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\ChatTranslate\uninstall.ps1"
 ```
 
-Uninstall stops the bridge, removes auto-start and the **+ Translate** shortcuts, automatically removes the appended debugging flags from patched standard shortcuts, deletes the Apps entry, and removes `%LOCALAPPDATA%\ChatTranslate`. Revoke provider keys separately if needed.
+Uninstall stops the bridge, removes auto-start and the **+ Translate** shortcuts, removes the appended debugging flags from shortcuts recorded in the installation manifest, deletes the Apps entry, and removes `%LOCALAPPDATA%\ChatTranslate`. Revoke provider keys separately if needed.
 
 **Disable sign-in startup only** (without uninstalling):
 
@@ -253,14 +249,15 @@ Run from the repository root on Windows. The browser tests need Node.js for the 
 
 ```powershell
 python -m pip install -r requirements.txt
+python token_counts.py --prepare
 python -m pip install playwright
 python -m playwright install chromium
 node --check chat.js
-python -m py_compile translate.py bridge.py launch.py test_chat.py
+python -m py_compile translate.py bridge.py launch.py token_counts.py test_chat.py
 python -X utf8 -m unittest test_chat.py -v
 ```
 
-The tests use temporary storage, real Windows DPAPI, mocked providers and synthetic app pages. They do not install the companion, restart the live bridge or verify a hosted model's availability. Keep credentials, databases, logs and local screenshots out of contributions.
+The tests use temporary storage, real Windows DPAPI, mocked providers and synthetic app pages. The installer test uses a temporary folder, shortcuts, registry entry and task. The tests leave the live bridge running and do not verify hosted model availability. Keep credentials, databases, logs and local screenshots out of contributions.
 
 ## License
 

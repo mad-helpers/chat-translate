@@ -18,7 +18,6 @@ from unittest.mock import patch
 from playwright.sync_api import sync_playwright
 
 import bridge
-import quota
 import translate as tr_mod
 from translate import MODELS, translate, translate_meta
 
@@ -111,124 +110,80 @@ class Chat(unittest.TestCase):
                     worker._ensure_locked("gemini-neon-high", "fa", "high")
             worker._proc = None
 
-    def test_quota_meter(self):
-        def group(name, value):
-            return dict(name=name, buckets=[dict(window="5h"), dict(window="weekly", remaining_fraction=value,
-                                                                   reset_time="2030-01-02T00:00:00Z")])
-        groups = [group("Gemini Models", .75), group("Claude and GPT models", .4)]
-        raw = dict(num_turns=0, command=dict(name="usage", data=dict(groups=groups)))
-        self.assertEqual(quota.weekly(raw, "gemini-test")[2], .75)
-        self.assertEqual(quota.weekly(raw, "claude-test")[2], .4)
-        for model in ["unknown", "gpt-test"]:
+    def test_tokenizer_setup_rejects_bad_download_and_reuses_verified_data(self):
+        import hashlib
+        import token_counts
+        cached = tr_mod.PRIVATE / "cached"
+        dest = tr_mod.PRIVATE / "tokenizer" / "vocab"
+        cached.write_bytes(b"damaged")
+        with patch("token_counts.requests.get") as fetch, \
+                patch.object(token_counts, "VOCAB_SHA256", hashlib.sha256(b"verified").hexdigest()):
+            fetch.return_value.content = b"bad"
             with self.assertRaises(ValueError):
-                quota.weekly(dict(raw, num_turns=1), model)
-        groups.append(group("Gemini Models", .5))
-        with self.assertRaises(ValueError):
-            quota.weekly(raw, "gemini-test")
-        start = (10, 'profile', 'Gemini', 300, .5)
-        for end in [(20,'changed','Gemini',300,.4), (20,'profile','Other',300,.4),
-                    (20,'profile','Gemini',400,.4), (20,'profile','Gemini',300,.6), (305,'profile','Gemini',300,.4)]:
-            with self.assertRaises(ValueError):
-                quota.drop(start, end)
+                token_counts.prepare_vocab(dest, cached)
+            self.assertFalse(dest.exists())
+            cached.write_bytes(b"verified")
+            token_counts.prepare_vocab(dest, cached)
+            cached.unlink()
+            token_counts.prepare_vocab(dest, cached)
+            fetch.assert_called_once_with(token_counts.VOCAB_URL, timeout=(5, 15))
+            self.assertEqual(dest.read_bytes(), b"verified")
 
-    @patch.object(tr_mod, '_active_agy_cred_stamp', return_value=('stamp', 1, 2))
-    def test_quota_windows(self, stamp):
-        path = tr_mod.PRIVATE / 'sample.db'
+    def test_paired_token_counts(self):
+        import tiktoken
+        path = tr_mod.PRIVATE / 'cache.db'
         store = bridge.Store(path)
         self.addCleanup(store.close)
-        key = quota.current()[2]
-        now = int(time.time())
-        readings = [(now-600+i*120,key,'Gemini',now+3600,r) for i,r in enumerate([.9,.9,.899,.899,.897,.896])]
-        baseline = None
-        with patch('quota.read_meter',side_effect=readings):
-            for i, n in enumerate([0,0,1,0,2,1]):
-                with patch('time.time',return_value=readings[i][0]-50):
-                    for j in range(n):
-                        store.record_usage("Antigravity", {"input_tokens":10}, 20, 2, lane="reply", rejected=j==1)
-                    store.record_usage("Antigravity", {}, 0, 0, cache_hits=1)
-                    store.record_usage("Codex", {}, 20, 2, lane="prompt")
-                with patch('time.time',return_value=readings[i][0]):
-                    baseline = quota.poll(path, baseline)
-        report = bridge.usage_history(path)['quota']
-        self.assertNotIn(key,json.dumps(report))
-        for stat in report['periods'].values():
-            self.assertEqual((stat['windows'],stat['idle'],stat['calls'],stat['measured']), (3,2,4,4))
-            self.assertAlmostEqual(stat['perCall'], .1)
-            self.assertAlmostEqual(stat['total'], .4)
-            self.assertAlmostEqual(stat['hours11'], 26.4)
-            self.assertLessEqual(stat['low'],stat['perCall'])
-            self.assertGreaterEqual(stat['high'],stat['perCall'])
-        self.assertIsNone(quota.estimate([(120,1,.1)]*2, [(120,0)]*2))
-        self.assertIsNone(quota.estimate([(120,1,.1)]*3, [(120,.2)]*2))
-        self.assertAlmostEqual(quota.estimate([(120,1,.1)]*3, [(120,.04)]*2)['perCall'], .06)
-        self.assertAlmostEqual(quota.estimate([(120,1,.1)]*3, [(60,.04),(180,0)])['perCall'], .08)
-        # An hourly OAuth token refresh changes LastWritten while keeping the same weekly pool/reset.
-        stamp.return_value = ('stamp', 1, 99)
-        key2 = quota.current()[2]
-        self.assertNotEqual(key2, key)
-        with patch('quota.read_meter', return_value=(now + 120, key2, 'Gemini', now + 3600, .896)), \
-                patch('time.time', return_value=now + 120):
-            quota.poll(path, baseline)
-        refreshed = quota.summary(path, [7])['periods'][7]
-        self.assertEqual((refreshed['windows'], refreshed['idle'], refreshed['calls'], refreshed['measured']), (3, 2, 4, 4))
-        self.assertAlmostEqual(refreshed['perCall'], .1)
-        # Switching to a different Google account (different weekly reset) or unpolled cred stays isolated.
-        stamp.return_value = ('changed', 1, 2)
-        self.assertEqual(quota.summary(path,[7])['periods'][7]['calls'], 0)
-        key3 = quota.current()[2]
-        with patch('quota.read_meter', return_value=(now + 240, key3, 'Gemini', now + 7200, .99)), \
-                patch('time.time', return_value=now + 240):
-            quota.poll(path, None)
-        self.assertEqual(quota.summary(path,[7])['periods'][7]['calls'], 0)
-        stamp.return_value = None
-        self.assertFalse(quota.summary(path,[7])['available'])
+        store.put_pairs("en", [("بررسی کن", "Check this"), ("你好", "Hello")], "Codex")
+        store.put_pairs("fa", [("Read ⟦S⟧this⟦E⟧", "این را بخوان"), ("Hello", "Hello"),
+                              ("⟦B⟧", "سلام")], "Antigravity")
+        store.put_pairs("zh", [("Read this", "你好")], "Local")
+        store.put_pairs("en", [("بررسی کن", "Check this")], "Codex")
+        with store._db as db:
+            db.execute("CREATE TABLE savings_daily(day, batched, reused)")
+            db.execute("INSERT INTO savings_daily VALUES(date('now'),999,999)")
+            for offset in (-90, -89, 1):
+                db.execute("INSERT INTO translations VALUES('en',?,?,?,?)",
+                           ("پیام" + str(offset), "Message", "Codex", int(time.time()) + offset*86400))
+        encode = tiktoken.get_encoding("o200k_base").encode_ordinary
+        with patch("translate.cli", side_effect=AssertionError):
+            history = bridge.usage_history(path)
+        today = date.today()
+        rows = sorted(history['pairs'], key=lambda r:r['day'])
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]['day'], (today - timedelta(days=89)).isoformat())
+        self.assertEqual(rows[1], dict(day=today.isoformat(),
+            fa=len(encode("بررسی کن"))+len(encode("این را بخوان")),
+            en=len(encode("Check this"))+len(encode("Read this"))))
+        self.assertNotIn("Check this", json.dumps(history))
 
-    @patch.object(tr_mod, '_active_agy_cred_stamp', return_value=('stamp',1,2))
-    def test_quota_trial(self, stamp):
-        path = tr_mod.PRIVATE / 'sample.db'
+    def test_history_reuses_only_current_successful_counts(self):
+        store = bridge.Store(tr_mod.PRIVATE / 'cache.db')
+        self.addCleanup(store.close)
+        with patch("bridge.usage_history", side_effect=[{"pairs": None}, {"pairs": []},
+                   {"pairs": [1]}, {"pairs": [2]}, {"pairs": [3]}]) as count:
+            self.assertIsNone(store.history()["pairs"])
+            with ThreadPoolExecutor(4) as pool:
+                self.assertEqual(list(pool.map(lambda _: store.history()["pairs"], range(4))), [[]] * 4)
+            store.save_state("t3code", {"appState": {"on": False}})
+            self.assertEqual(store.history()["pairs"], [])
+            store.put_pairs("en", [("بررسی کن", "Check this")], "Codex")
+            self.assertEqual(store.history()["pairs"], [1])
+            store.record_usage("Codex", {}, 5, 6, lane="reply")
+            self.assertEqual(store.history()["pairs"], [2])
+            with patch("bridge.time.strftime", return_value="2030-01-01"):
+                self.assertEqual(store.history()["pairs"], [3])
+            self.assertEqual(count.call_count, 5)
+
+    def test_tokenizer_failure_preserves_usage(self):
+        path = tr_mod.PRIVATE / 'cache.db'
         store = bridge.Store(path)
         self.addCleanup(store.close)
-        now = int(time.time())
-        key = quota.current()[2]
-        def reads(values):
-            return [(now-300+i*20,key,'Gemini',now+3600,r) for i,r in enumerate(values)]
-        values = [.75,.75,.749,.749,.7485,.7485,.746,.746,.745,.745,.745]
-        answers = ['پاسخ','English','English','پاسخ','پاسخ','English','پاسخ ZXQ1QXZ پاسخ']
-        with patch('quota.read_meter', side_effect=reads(values)), patch('quota.time.sleep'), \
-                patch.object(tr_mod._AgyWorker,'ask',side_effect=[(v,{}) for v in answers]) as ask:
-            results = quota.benchmark(path, lambda kind: store.record_usage("Antigravity", {}, 0, 0, cache_hits=1))
-            self.assertEqual(ask.call_count,7)
-            self.assertEqual(results['cache'],0)
-        stat = quota.summary(path,[7])['periods'][7]
-        self.assertAlmostEqual(stat['comparison']['net'], -.05)
-        self.assertEqual((stat['comparison']['netMin'], stat['comparison']['netMax']), (-.05, -.05))
-        self.assertEqual(stat['comparison']['count'],1)
-        self.assertEqual(stat['calls'],0)
-        with patch('quota.read_meter', side_effect=reads(values)), patch('quota.time.sleep'), \
-                patch.object(tr_mod._AgyWorker,'ask') as ask:
-            with self.assertRaisesRegex(ValueError,'overlap'):
-                quota.benchmark(path, lambda kind: store.record_usage("Antigravity", {}, 12, 4, lane="reply"))
-            ask.assert_not_called()
-        self.assertEqual(quota.summary(path,[7])['periods'][7]['comparison']['count'],1)
-        with patch('quota.read_meter',side_effect=reads([.75,.749,.749,.749,.749,.749,.749])), \
-                patch('quota.time.sleep'), patch.object(tr_mod._AgyWorker,'ask',return_value=('English',{})) as ask:
-            with self.assertRaisesRegex(ValueError,'unresolved'):
-                quota.benchmark(path)
-            self.assertEqual(ask.call_count,1)
-        self.assertEqual(quota.summary(path,[7])['periods'][7]['comparison']['count'],1)
-        with patch('quota.read_meter') as meter:
-            with self.assertRaisesRegex(ValueError,'profile'):
-                quota.benchmark(path, expected=['gemini-other','high'])
-            meter.assert_not_called()
-        # A second paired trial saves 0.05 points. Incomplete pairs must not change the result.
-        with store._db:
-            store._db.executemany("INSERT INTO quota_samples VALUES(?,?,?,20,1,?,?)", [
-                (now, key, kind, delta, trial)
-                for trial, values in ((1, [0, .2, .05, .2, .1, 0]), (2, [0, .8, .01, .1, .01]))
-                for kind, delta in zip(("control", "fa", "en", "previous", "updated", "cache"), values)
-            ])
-        pair = quota.summary(path,[7])['periods'][7]['comparison']
-        self.assertEqual((pair['count'], pair['net'], pair['netMin'], pair['netMax']), (2, 0, -.05, .05))
+        store.record_usage("Codex", {}, 5, 6, lane="reply")
+        with patch("bridge.subprocess.run", side_effect=OSError):
+            history = bridge.usage_history(path)
+        self.assertIsNone(history['pairs'])
+        self.assertEqual(history['days'][0]['calls'], 1)
 
     def test_mask(self):
         with patch("translate.api") as api:
@@ -384,6 +339,11 @@ class Chat(unittest.TestCase):
         cfg = [{"name": "Test", "model": "demo", "url": "https://example.test/v1"}]
         info = tr_mod.save_provider_config(custom_list=cfg)
         self.assertFalse(info["custom"][0]["hasKey"])
+        with self.assertRaisesRegex(ValueError, "conflict"):
+            tr_mod.save_provider_config(custom_list=[], previous_custom=[], keys={"OpenRouter": "stale"})
+        with patch("translate._write_atomic", side_effect=AssertionError):
+            self.assertEqual(tr_mod.save_provider_config({}, None, {}, {}), info)
+        self.assertEqual(tr_mod.load_provider_config()["custom"], cfg)
         with self.assertRaisesRegex(ValueError, "sensitive"):
             tr_mod.save_provider_config(models_override={"OpenRouter": "gsk_" + "x" * 32})
         with self.assertRaisesRegex(ValueError, "sensitive"):
@@ -653,18 +613,10 @@ class Chat(unittest.TestCase):
                              [("prompt", 1, 0), ("reply", 2, 1)])
             store.record_usage("Codex", usage, 12, 4)
             self.assertEqual(bridge.usage_report(tr_mod.PRIVATE / 'usage.db')["lifetime"][1]["total_input"], 80)
-            with patch.object(tr_mod, '_active_agy_cred_stamp', return_value=('stamp', 1, 2)):
-                cli.side_effect = [ValueError("timeout"), ("Check this.", usage)]
-                self.assertEqual(bridge.translate_cached("Antigravity", "en", "این را بررسی کن"), "Check this.")
-                rows = store._db.execute("SELECT profile FROM quota_calls ORDER BY id DESC LIMIT 2").fetchall()
-                self.assertEqual(rows, [(quota.current()[2],), ("",)])
-                # Pre-call local sensitive/size rejections must not poison quota intervals with empty profile rows.
-                before_cnt = store._db.execute("SELECT COUNT(*) FROM quota_calls").fetchone()[0]
-                with self.assertRaisesRegex(ValueError, "sensitive"):
-                    bridge.translate_cached("Antigravity", "en", "بررسی کن token=secret123")
-                self.assertEqual(store._db.execute("SELECT COUNT(*) FROM quota_calls").fetchone()[0], before_cnt)
-                store.record_usage("Antigravity", dict(usage, profile_changed=True), 5, 6, lane="reply")
-                self.assertEqual(store._db.execute("SELECT profile FROM quota_calls ORDER BY id DESC LIMIT 1").fetchone(), ("",))
+            cli.side_effect = [ValueError("timeout"), ("Check this.", usage)]
+            self.assertEqual(bridge.translate_cached("Antigravity", "en", "این را بررسی کن"), "Check this.")
+            with self.assertRaisesRegex(ValueError, "sensitive"):
+                bridge.translate_cached("Antigravity", "en", "بررسی کن token=secret123")
             with self.assertRaisesRegex(ValueError, "sensitive"):
                 translate("Antigravity", "en", "This is my token=example\n⟦P⟧\nبررسی کن")
 
@@ -723,7 +675,6 @@ class Chat(unittest.TestCase):
             readings = [worker.ask("sample")[1] for _ in counts]
         worker._proc = None
         self.assertEqual([r["input_tokens"] for r in readings], [20, None, None, 20, None, 8])
-        self.assertTrue(readings[0]["profile_changed"])
 
     def test_contiguous_protected_fragments(self):
         source = "Read ⟦S⟧app.py⟦E⟧ and ⟦B⟧\n⟦P⟧\nCheck ⟦S⟧⟦B⟧⟦E⟧"
@@ -752,6 +703,23 @@ class Chat(unittest.TestCase):
                 self.assertEqual([first.result(), second.result()], ["Check this"] * 2)
             tm.assert_called_once()
             self.assertEqual(len(bridge._prompt_locks), 0)
+
+    def test_unchanged_prose_retries_only_the_failed_paragraph(self):
+        store = bridge.Store(tr_mod.PRIVATE / 'batch.db')
+        self.addCleanup(store.close)
+        echo = "This paragraph still needs translation."
+        protected = "https://example.test/one/two/three"
+        self.assertTrue(bridge._valid_pair(protected, protected))
+        self.assertFalse(bridge._valid_pair(echo, echo, "zh"))
+        with patch.object(bridge, "_store", store), patch.object(bridge, "translate_meta") as tm:
+            store.put_pairs("fa", [(echo, echo)], "Codex")
+            tm.side_effect = [("خوب\n⟦P⟧\n" + echo, {}), ("این بند هنوز به ترجمه نیاز دارد.", {})]
+            body = "Good block\n⟦P⟧\n" + echo
+            result = bridge.translate_cached("Codex", "fa", body)
+            self.assertEqual(result, "خوب\n⟦P⟧\nاین بند هنوز به ترجمه نیاز دارد.")
+            self.assertEqual([call.args[2] for call in tm.call_args_list], [body, echo])
+            self.assertEqual(bridge.translate_cached("Codex", "fa", body), result)
+            self.assertEqual(tm.call_count, 2)
 
     def test_failed_block_does_not_replay_siblings(self):
         store = bridge.Store(tr_mod.PRIVATE / 'batch.db')
@@ -815,6 +783,44 @@ class Chat(unittest.TestCase):
             self.assertEqual(page.evaluate('calls.length'), 1)
             browser.close()
 
+    def test_store_burst_preserves_settings_and_replies(self):
+        store = bridge.Store(tr_mod.PRIVATE / "burst.db")
+        self.addCleanup(store.close)
+        replies = set()
+
+        class Socket:
+            async def send(self, raw):
+                req = json.loads(raw)
+                expr = req["params"].get("expression", "")
+                if expr.startswith("globalThis.chatStoreResult?.("):
+                    replies.add(json.loads(expr.split("?.(", 1)[1][:-1])[0])
+                self.req = req
+
+            async def recv(self):
+                result = {"Page.getFrameTree": {"frameTree": {"frame": {"id": "test"}}},
+                          "Runtime.evaluate": {"result": {"value": True}},
+                          "Page.createIsolatedWorld": {"executionContextId": 3}}
+                return json.dumps({"id": self.req["id"], "result": result.get(self.req["method"], {})})
+
+            async def __aiter__(self):
+                messages = [dict(type="lookup", id=i, sources=["Hello"]) for i in range(16)]
+                messages.extend([dict(type="save", appState=dict(on=False)), dict(type="activeThread", thread=""),
+                                 dict(type="usage", id=16)])
+                for msg in messages:
+                    yield json.dumps(dict(method="Runtime.bindingCalled", params=dict(
+                        name="chatStore", executionContextId=3, payload=json.dumps(msg))))
+                for _ in range(200):
+                    if len(replies) == 17:
+                        break
+                    await asyncio.sleep(.01)
+
+        with patch.object(bridge, "_store", store), patch("bridge.connect") as connect, \
+                patch.object(store, "history", return_value={"ok": True}):
+            connect.return_value.__aenter__.return_value = Socket()
+            asyncio.run(bridge.serve("test", "t3code"))
+        self.assertEqual(replies, set(range(17)))
+        self.assertEqual(store.snapshot("t3code")["appState"], {"on": False})
+
     def test_queue(self):
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
@@ -834,7 +840,11 @@ class Chat(unittest.TestCase):
                       window.advance=()=>{chatTranslationTick();now+=3000;chatTranslationTick()}
                       window.calls=[]
                       window.saved=[]
-                      window.chatStore=s=>saved.push(JSON.parse(s))
+                      window.chatStore=s=>{
+                        const m=JSON.parse(s)
+                        saved.push(m)
+                        if(m.type==='lookup') chatStoreResult([m.id,{}])
+                      }
                       window.translateText=s=>calls.push(JSON.parse(s))
                       window.complete=(value,error='')=>chatResult(calls.at(-1)[0],value,error)
                       window.add=(id,value,final=false)=>{
@@ -1279,22 +1289,27 @@ class Chat(unittest.TestCase):
                 dict(day=d, tokens=100, cached=40, output=20, calls=1, measured=1, cacheReported=1,
                      providers=[dict(provider='Antigravity', tokens=100, calls=1, measured=1)])
                 for d in ['2026-12-23', '2026-12-21', '2026-12-01', '2026-10-01']])
-            sample['quota'] = dict(available=True, model='gemini-helium-low', periods={
-                '7':dict(calls=2,windows=1,idle=1,measured=1),
-                '30':dict(calls=6,windows=3,idle=2,measured=4,perCall=.01,low=.007,high=.013,total=.06,hours11=.51,
-                          comparison=dict(fa=.02,en=.015,previous=.03,updated=.02,cache=0,count=1,net=-.015))})
+            sample['pairs'] = [dict(day=d, fa=f, en=e) for d,f,e in [
+                ('2026-12-23',100,90), ('2026-12-17',25,10), ('2026-12-16',25,50), ('2026-10-01',50,100)]]
             page.evaluate('data=>chatStoreResult([requests.at(-1), data])', sample)
+            self.assertEqual(page.locator('#savings-total').inner_text(), '20%')
+            self.assertIn('25% more', page.locator('#savings-compare').inner_text())
+            self.assertTrue(page.locator('#usage-data').is_hidden())
+            page.locator('#usage-refresh').press('Tab')
+            self.assertTrue(page.locator('#usage-details summary').evaluate('el => el.matches(":focus")'))
+            page.keyboard.press('Enter')
             self.assertIn('Antigravity', page.locator('#usage-providers').inner_text())
-            self.assertTrue(page.locator('#quota').is_hidden())
             page.locator('#benchmark-open').click()
             self.assertTrue(page.locator('#usage-data').is_hidden())
-            self.assertIn('Waiting', page.locator('#quota-hint').inner_text())
-            self.assertTrue(page.locator('#quota-compare').is_hidden())
+            self.assertEqual(page.locator('#savings-total').inner_text(), '20%')
+            self.assertIn('25% more', page.locator('#savings-compare').inner_text())
             page.locator('#usage-period').select_option('30')
-            self.assertIn('0.06%', page.locator('#quota-metrics').inner_text())
-            self.assertIn('0.035%', page.locator('#quota-compare .optimized').inner_text())
-            self.assertIn('extra cost', page.locator('#quota-net').inner_text())
-            self.assertEqual(page.locator('#quota-compare i').count(),5)
+            self.assertEqual(page.locator('#savings-total').inner_text(), '0%')
+            self.assertTrue(page.locator('#savings-compare').is_hidden())
+            page.locator('#usage-period').select_option('90')
+            self.assertEqual(page.locator('#savings-total').inner_text(), '25%')
+            self.assertIn('more tokens with',page.locator('#savings-label').inner_text())
+            self.assertIn('20% fewer',page.locator('#savings-compare').inner_text())
             self.assertTrue(page.locator('#usage').evaluate('e=>e.scrollWidth===e.clientWidth'))
             page.locator('#usage-open').click()
             page.locator('#usage-period').select_option('7')
@@ -1307,21 +1322,19 @@ class Chat(unittest.TestCase):
                 self.assertEqual(page.locator('#usage-summary bdi').first.inner_text(), total)
             self.assertEqual(page.evaluate("requests.length"), 1)
             page.locator('#benchmark-open').click()
-            page.locator('#trial-run').click()
-            self.assertEqual(page.evaluate('trials.length'),0)
-            page.locator('#trial-run').click()
-            self.assertEqual(page.evaluate('trials.map(m=>m.selection)'),[['gemini-helium-low','']])
-            self.assertTrue(page.locator('#trial-run').is_disabled())
-            page.evaluate('chatStoreResult([trials[0].id,{ok:false}])')
-            page.evaluate('data=>chatStoreResult([requests.at(-1),data])',sample)
-            self.assertIn('No result',page.locator('#trial-status').inner_text())
-            sample['quota']['periods']['30']['comparison'].update(count=2,netMin=-.04,netMax=.01)
+            self.assertEqual(page.locator('#trial-run').count(), 0)
+            for data, msg in [({**sample, 'pairs': []}, 'No saved'),
+                              ({**sample, 'pairs': None}, 'run setup again'),
+                              ({**sample, 'pairs': [dict(day=sample['today'], fa=0, en=3)]}, 'unavailable'),
+                              ({'ok': False}, 'unavailable')]:
+                page.locator('#usage-refresh').click()
+                self.assertTrue(page.locator('#savings').is_hidden())
+                page.evaluate('data=>chatStoreResult([requests.at(-1),data])', data)
+                self.assertIn(msg, page.locator('#usage-status').inner_text())
             page.locator('#usage-refresh').click()
-            page.evaluate('data=>chatStoreResult([requests.at(-1),data])',sample)
-            page.locator('#usage-period').select_option('30')
-            self.assertIn('No consistent',page.locator('#quota-net').inner_text())
-            self.assertIn('0.01%',page.locator('#trial-range').inner_text())
-            page.locator('#usage-period').select_option('7')
+            page.evaluate('data=>chatStoreResult([requests.at(-1),data])', {**sample,'days':[]})
+            self.assertEqual(page.locator('#savings-total').inner_text(), '20%')
+            self.assertEqual(page.evaluate('trials.length'), 0)
             page.locator('#usage-open').click()
             page.locator('#usage-refresh').click()
             partial = {**sample, 'days': [dict(sample['days'][0], cacheReported=None, measured=None)]}
@@ -1332,7 +1345,7 @@ class Chat(unittest.TestCase):
             partial['days'][0].update(output=0, cached=0, measured=0, cacheReported=0)
             page.evaluate('data=>chatStoreResult([requests.at(-1), data])', partial)
             self.assertEqual(page.locator('#usage-breakdown bdi').all_inner_texts(), ['—']*3)
-            for data, msg in [({**sample, 'days': []}, 'No translation'), ({'ok': False}, 'unavailable')]:
+            for data, msg in [({**sample, 'days': [], 'pairs': []}, 'No saved'), ({'ok': False}, 'unavailable')]:
                 page.locator('#usage-refresh').click()
                 page.evaluate('data=>chatStoreResult([requests.at(-1), data])', data)
                 self.assertIn(msg, page.locator('#usage-status').inner_text())
@@ -1354,6 +1367,7 @@ class Chat(unittest.TestCase):
                     page.evaluate("""() => {
                       window.storeCalls = []
                       const builtinModels = {Codex:'gpt-6-luna', Antigravity:'gemini-helium-low'}
+                      let profiles = []
                       const efforts = {Codex:'low', Antigravity:''}
                       window.chatStore = raw => {
                         const msg = JSON.parse(raw)
@@ -1367,12 +1381,13 @@ class Chat(unittest.TestCase):
                           Object.assign(builtinModels, msg.builtinModels)
                           Object.assign(efforts, msg.efforts)
                           const models = {...builtinModels}
-                          for (const c of msg.custom) models[c.name] = c.model
+                          if (msg.custom) profiles = msg.custom.map(c => ({...c, hasKey: !!msg.keys[c.name]}))
+                          for (const c of profiles) models[c.name] = c.model
                           const providers = {
                             models,
                             builtinModels, efforts,
                             hasKeys: {OpenRouter: !!msg.keys.OpenRouter, NVIDIA: !!msg.keys.NVIDIA},
-                            custom: msg.custom.map(c => ({...c, hasKey: !!msg.keys[c.name]})),
+                            custom: profiles,
                           }
                           chatStoreResult([msg.id, {ok: true, providers}])
                         } else if (msg.type === 'testProvider') {
@@ -1426,6 +1441,9 @@ class Chat(unittest.TestCase):
                         page.locator('#dlg-save').click()
                         self.assertEqual(page.locator('section.bar').get_attribute('dir'), expected_dir)
                         self.assertEqual(page.locator('#dlg-title').inner_text(), expected_title)
+                        payload = page.evaluate("storeCalls.findLast(m=>m.type==='saveConfig')")
+                        self.assertNotIn('custom', payload)
+                        self.assertEqual(payload['builtinModels'], {})
 
                     # Configure OpenRouter key + Custom OpenAI-compatible provider (DeepSeek) + Chinese chat target.
                     page.locator('#seg-chat-lang input[value="zh"]').click()
@@ -1443,9 +1461,16 @@ class Chat(unittest.TestCase):
                     page.locator('#c-url').fill('https://api.deepseek.com/v1/chat/completions')
                     page.locator('#c-key').fill('example-custom')
                     page.locator('#c-add').click()
+                    page.locator('#c-name').fill('DeepSeek')
+                    page.locator('#c-model').fill('deepseek-chat')
+                    page.locator('#c-url').fill('https://api.deepseek.com/v1/chat/completions')
+                    page.locator('#c-add').click()
                     self.assertIn('DeepSeek', page.locator('#custom-list').inner_text())
                     self.assertIn('Pending save', page.locator('#custom-list').inner_text())
                     page.locator('#dlg-save').click()
+                    payload = page.evaluate("storeCalls.findLast(m=>m.type==='saveConfig')")
+                    self.assertEqual(payload['previousCustom'], [])
+                    self.assertEqual(payload['keys']['DeepSeek'], 'example-custom')
                     # Raw key inputs clear immediately after save; badge & Clear appear immediately without reopening.
                     self.assertEqual(page.locator('#key-or').input_value(), '')
                     self.assertTrue(page.locator('#or-badge').is_visible())
@@ -1660,6 +1685,77 @@ class Chat(unittest.TestCase):
             self.assertIn('@chat.js', ag_page.evaluate('agSent[0]'))
             self.assertIn('@bridge.py', ag_page.evaluate('agSent[0]'))
             self.assertEqual(ag_page.evaluate('agSent[0]').count('Hello'), 2)
+            browser.close()
+
+    def test_composer_submit_ignores_approval_and_question_controls(self):
+        script = Path("chat.js").read_text(encoding="utf8")
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            for app in ("t3code", "Antigravity"):
+                with self.subTest(app=app):
+                    page = browser.new_page()
+                    page.set_content("""<form id="box" data-chat-composer-form data-testid="agent-input-box">
+                      <section data-v2-item-type="approval_request" data-testid="approval-card">
+                        <button id="approval" type="submit" aria-label="Submit answer">Approve</button>
+                      </section>
+                      <button id="other" type="submit" aria-label="Submit answer">Answer</button>
+                      <div id="ed" data-testid="composer-editor" data-lexical-editor="true"
+                        aria-label="Message input" contenteditable="true">سلام</div>
+                      <button type="submit" aria-label="Send" id="send">Send</button></form>""")
+                    page.evaluate("""() => {
+                      window.sent = []; window.calls = []
+                      box.onsubmit = e => { e.preventDefault(); sent.push([e.submitter.id, ed.innerText]) }
+                      ed.onpaste = e => { e.preventDefault(); ed.innerText = e.clipboardData.getData('text/plain') }
+                      window.translateText = raw => {
+                        const [id, provider, dir, text] = JSON.parse(raw)
+                        calls.push(text)
+                        chatResult(id, 'Hello', '')
+                      }
+                    }""")
+                    page.evaluate('([app,models])=>(' + script + ')(app,models,{appState:{on:true,mode:"manual",provider:"Codex"}})', [app, MODELS])
+                    page.locator('#approval').click()
+                    page.evaluate("box.requestSubmit(other)")
+                    self.assertEqual(page.evaluate("sent"), [["approval", "سلام"], ["other", "سلام"]])
+                    self.assertEqual(page.evaluate("calls"), [])
+                    page.locator("#ed").press("Enter")
+                    page.wait_for_function("sent.length === 3", timeout=2500)
+                    self.assertEqual(page.evaluate("sent.at(-1)"), ["send", "Hello"])
+                    self.assertEqual(page.evaluate("calls"), ["سلام"])
+                    page.close()
+            browser.close()
+
+    def test_recycled_reply_and_incremental_duplicate_cards(self):
+        script = Path("chat.js").read_text(encoding="utf8").replace("mode: 'closed'", "mode: 'open'")
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            page = browser.new_page()
+            page.set_content("""<div data-message-role="assistant" data-message-id="old">
+              <div class="chat-markdown"><p>Read the guide</p></div></div>
+              <form data-chat-composer-form><div data-testid="composer-editor" contenteditable="true"></div></form>""")
+            page.evaluate("""() => {
+              window.chatStore = raw => {
+                const msg = JSON.parse(raw)
+                if (msg.type === 'lookup') chatStoreResult([msg.id, {}])
+                if (msg.view) window.viewState = msg.view
+              }
+              window.translateText = () => {}
+              Object.defineProperty(document, 'hidden', {value:true})
+              window.addCard = () => {
+                document.querySelector('form').insertAdjacentHTML('afterbegin',
+                  '<section data-testid="question-card"><p>Which service?</p><button type="button">Example option</button></section>')
+                chatTranslationTick()
+              }
+            }""")
+            page.evaluate('models=>(' + script + ')("t3code",models,{appState:{on:true,provider:"Codex",mode:"smart"}})', MODELS)
+            page.evaluate("""() => {
+              document.querySelector('[data-message-id]').dataset.messageId = 'recycled'
+              addCard(); addCard(); addCard()
+            }""")
+            tool(page, 'show').click()
+            ids = page.evaluate("viewState.choices.map(([id])=>id)")
+            self.assertIn("recycled", ids)
+            self.assertNotIn("old", ids)
+            self.assertEqual(len([key for key in ids if key.startswith("qa:")]), 3)
             browser.close()
 
     def test_enter_with_two_files(self):
@@ -2156,6 +2252,9 @@ class Chat(unittest.TestCase):
             lnk_plain = desktop / "T3 Plain.lnk"
             lnk_extra = programs / "T3 Extra.lnk"
             lnk_custom = taskbar / "T3 CustomCdp.lnk"
+            lnk_existing = desktop / "Existing flags.lnk"
+            extra = '--profile="Work  Space" --custom-flag'
+            cdp = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=0"
 
             def ps(cmd):
                 res = subprocess.run(
@@ -2177,7 +2276,8 @@ class Chat(unittest.TestCase):
                 return (out[0] if out else "", out[1] if len(out) > 1 else "")
 
             make_lnk(lnk_plain, t3_exe, "")
-            make_lnk(lnk_extra, t3_exe, "--custom-flag")
+            make_lnk(lnk_extra, t3_exe, extra)
+            make_lnk(lnk_existing, t3_exe, cdp)
             make_lnk(lnk_custom, t3_exe, "--remote-debugging-port=9222")
             try:
                 install_args = [
@@ -2197,27 +2297,30 @@ class Chat(unittest.TestCase):
                 venv_py = install_root / "venv/Scripts/python.exe"
                 venv_pyw = install_root / "venv/Scripts/pythonw.exe"
                 self.assertTrue(venv_py.is_file() and venv_pyw.is_file())
-                for name in ("launch.py", "quota.py", "bridge.py", "translate.py", "chat.js", "uninstall.ps1"):
+                for name in ("launch.py", "bridge.py", "translate.py", "token_counts.py", "chat.js", "uninstall.ps1"):
                     self.assertEqual((install_root / name).read_bytes(), (repo / name).read_bytes())
 
                 t3_lnk_target, t3_lnk_args = read_lnk(desktop / "T3 Code + Translate.lnk")
                 self.assertEqual(Path(t3_lnk_target), venv_pyw)
                 self.assertIn(str(install_root / "launch.py"), t3_lnk_args)
 
-                cdp = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=0"
                 self.assertEqual(read_lnk(lnk_plain)[1], cdp)
-                self.assertEqual(read_lnk(lnk_extra)[1], f"--custom-flag {cdp}")
+                self.assertEqual(read_lnk(lnk_extra)[1], f"{extra} {cdp}")
+                self.assertEqual(read_lnk(lnk_existing)[1], cdp)
                 self.assertEqual(read_lnk(lnk_custom)[1], "--remote-debugging-port=9222")
 
                 recorded = json.loads((install_root / "patched-shortcuts.json").read_text(encoding="utf-8"))
                 self.assertIn(str(lnk_plain), recorded)
                 self.assertIn(str(lnk_extra), recorded)
                 self.assertNotIn(str(lnk_custom), recorded)
+                self.assertNotIn(str(lnk_existing), recorded)
 
                 with winreg.OpenKey(winreg.HKEY_CURRENT_USER, reg_subkey) as key:
                     self.assertEqual(winreg.QueryValueEx(key, "DisplayName")[0], "ChatTranslate")
                     self.assertEqual(winreg.QueryValueEx(key, "InstallLocation")[0], str(install_root))
-                    self.assertIn(str(install_root / "uninstall.ps1"), winreg.QueryValueEx(key, "UninstallString")[0])
+                    uninstall_command = winreg.QueryValueEx(key, "UninstallString")[0]
+                    self.assertIn(str(install_root / "uninstall.ps1"), uninstall_command)
+                    self.assertIn(reg_ps_path, uninstall_command)
 
                 # KeepData uninstall removes runtime, venv, shortcuts, task and Apps entry while preserving user data.
                 sentinel = install_root / "cache.db"
@@ -2232,13 +2335,25 @@ class Chat(unittest.TestCase):
                     "-UninstallRegPath", reg_ps_path,
                     "-TaskName", tag,
                 ]
+                unrelated = base / "Other"
+                unrelated.mkdir()
+                other_file = unrelated / "important.txt"
+                other_file.write_text("untouched")
+                for command in (un_base, install_args):
+                    bad_args = command.copy()
+                    bad_args[bad_args.index("-InstallRoot") + 1] = str(unrelated)
+                    rejected = subprocess.run(bad_args, capture_output=True, text=True, check=False)
+                    self.assertNotEqual(rejected.returncode, 0)
+                    self.assertEqual(other_file.read_text(), "untouched")
+                    self.assertTrue(venv_py.is_file())
                 res = subprocess.run(un_base + ["-KeepData"], capture_output=True, text=True, check=False)
                 self.assertEqual(res.returncode, 0, f"uninstall -KeepData failed:\n{res.stdout}\n{res.stderr}")
                 self.assertTrue(sentinel.is_file())
                 self.assertFalse((install_root / "venv").exists())
                 self.assertFalse((desktop / "T3 Code + Translate.lnk").exists())
                 self.assertEqual(read_lnk(lnk_plain)[1], "")
-                self.assertEqual(read_lnk(lnk_extra)[1], "--custom-flag")
+                self.assertEqual(read_lnk(lnk_extra)[1], extra)
+                self.assertEqual(read_lnk(lnk_existing)[1], cdp)
                 self.assertEqual(read_lnk(lnk_custom)[1], "--remote-debugging-port=9222")
                 with self.assertRaises(FileNotFoundError):
                     winreg.OpenKey(winreg.HKEY_CURRENT_USER, reg_subkey)
@@ -2246,11 +2361,12 @@ class Chat(unittest.TestCase):
                 # Full uninstall (as invoked from Windows Settings -> Apps) deletes InstallRoot completely.
                 res = subprocess.run(install_args, capture_output=True, text=True, check=False)
                 self.assertEqual(res.returncode, 0, f"re-install failed:\n{res.stdout}\n{res.stderr}")
-                res = subprocess.run(un_base, capture_output=True, text=True, check=False)
+                res = subprocess.run(uninstall_command, capture_output=True, text=True, check=False)
                 self.assertEqual(res.returncode, 0, f"full uninstall failed:\n{res.stdout}\n{res.stderr}")
                 self.assertFalse(install_root.exists())
                 self.assertEqual(read_lnk(lnk_plain)[1], "")
-                self.assertEqual(read_lnk(lnk_extra)[1], "--custom-flag")
+                self.assertEqual(read_lnk(lnk_extra)[1], extra)
+                self.assertEqual(read_lnk(lnk_existing)[1], cdp)
                 self.assertEqual(read_lnk(lnk_custom)[1], "--remote-debugging-port=9222")
             finally:
                 subprocess.run(
@@ -2562,6 +2678,8 @@ class Chat(unittest.TestCase):
             self.assertIn("Migrate to PostgreSQL for concurrent writes", takeover_calls[0])
             self.assertNotIn("Continue", takeover_calls[0])
             # Existing subagent card & task-card on known thread stay idle (quota-safe) until clicked, then subagent translates cleanly.
+            page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            self.assertEqual(page.locator('[data-testid="task-card"] [data-chat-translate] button').get_attribute('data-state'), 'idle')
             initial_bodies = "\n".join(page.evaluate("window.calls"))
             self.assertNotIn("Subagent checked the checkout", initial_bodies)
             self.assertNotIn("Background task card", initial_bodies)

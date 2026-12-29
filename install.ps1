@@ -12,7 +12,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $appVersion = '1.2.0'
 $repoArchiveUrl = 'https://github.com/mad-helpers/chat-translate/archive/refs/heads/main.zip'
-$runtimeFiles = @('launch.py', 'quota.py', 'bridge.py', 'translate.py', 'chat.js', 'uninstall.ps1')
+$runtimeFiles = @('launch.py', 'bridge.py', 'translate.py', 'token_counts.py', 'chat.js', 'uninstall.ps1')
 $requiredFiles = $runtimeFiles + @('requirements.txt')
 $cdpFlag = '--remote-debugging-address=127.0.0.1 --remote-debugging-port=0'
 
@@ -76,6 +76,18 @@ function Find-BasePython([string]$ExcludeRoot) {
 
 $tempDir = $null
 try {
+    $InstallRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallRoot)
+    if (Test-Path -LiteralPath $InstallRoot) {
+        $root = Get-Item -LiteralPath $InstallRoot -Force
+        $InstallRoot = $root.FullName
+        $registered = Get-ItemProperty -LiteralPath $UninstallRegPath -ErrorAction SilentlyContinue
+        $upgrade = $registered.DisplayName -eq 'ChatTranslate' -and $registered.InstallLocation -eq $InstallRoot
+        if (!$root.PSIsContainer -or !$root.Parent -or ($root.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            (!$upgrade -and !(Test-Path -LiteralPath (Join-Path $InstallRoot '.chattranslate') -PathType Leaf) -and
+             (Get-ChildItem -LiteralPath $InstallRoot -Force | Select-Object -First 1))) {
+            throw 'Choose an empty directory or an existing ChatTranslate installation.'
+        }
+    }
     # Ensure TLS 1.2 for older Windows PowerShell 5.1 defaults.
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
@@ -125,7 +137,8 @@ try {
         Write-Host '[2/5] Using local ChatTranslate source...'
     }
 
-    New-Item -ItemType Directory -Force -Path $InstallRoot | Out-Null
+    $InstallRoot = (New-Item -ItemType Directory -Force -Path $InstallRoot).FullName
+    [IO.File]::WriteAllText((Join-Path $InstallRoot '.chattranslate'), 'ChatTranslate')
     $launch = Join-Path $InstallRoot 'launch.py'
     $bridge = Join-Path $InstallRoot 'bridge.py'
     $uninstallPath = Join-Path $InstallRoot 'uninstall.ps1'
@@ -141,13 +154,6 @@ try {
             throw "Shortcut exists $file"
         }
     }
-
-    # Stop any running bridge for this install root before updating the isolated venv or runtime files.
-    $bridgePattern = '^\s*(?:"[^"]+"|\S+)\s+"?' + [regex]::Escape($bridge) + '"?\s*$'
-    Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'python.exe', 'pythonw.exe' -and $_.CommandLine -match $bridgePattern } | ForEach-Object {
-        [void](Invoke-NativeCapture 'taskkill.exe' @('/PID', "$($_.ProcessId)", '/T', '/F'))
-    }
-    Start-Sleep -Milliseconds 400
 
     Write-Host '[3/5] Preparing isolated Python environment...'
     $venvDir = Join-Path $InstallRoot 'venv'
@@ -173,7 +179,7 @@ try {
         }
     }
 
-    $depCheck = "import psutil, requests, win32crypt, markdown_it, inspect, sys; from websockets.asyncio.client import connect; sys.exit(sys.version_info < (3, 10) or 'proxy' not in inspect.signature(connect).parameters)"
+    $depCheck = "import psutil, requests, win32crypt, markdown_it, tiktoken, inspect, sys; from websockets.asyncio.client import connect; sys.exit(sys.version_info < (3, 10) or 'proxy' not in inspect.signature(connect).parameters)"
     $depResult = Invoke-NativeCapture $venvPy @('-c', $depCheck)
     if ($depResult.Code -ne 0) {
         $prevEap = $ErrorActionPreference
@@ -188,6 +194,16 @@ try {
         $depVerify = Invoke-NativeCapture $venvPy @('-c', $depCheck)
         if ($depVerify.Code -ne 0) { throw 'Dependency verification failed inside ChatTranslate virtual environment.' }
     }
+
+    $tokenizer = Invoke-NativeCapture $venvPy @((Join-Path $SourceDir 'token_counts.py'), '--prepare')
+    if ($tokenizer.Code -ne 0) { Write-Warning 'Token comparison unavailable. Run setup again when online.' }
+
+    # Stop any running bridge for this install root only after the new dependencies are ready.
+    $bridgePattern = '^\s*(?:"[^"]+"|\S+)\s+"?' + [regex]::Escape($bridge) + '"?\s*$'
+    Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'python.exe', 'pythonw.exe' -and $_.CommandLine -match $bridgePattern } | ForEach-Object {
+        [void](Invoke-NativeCapture 'taskkill.exe' @('/PID', "$($_.ProcessId)", '/T', '/F'))
+    }
+    Start-Sleep -Milliseconds 400
 
     Write-Host '[4/5] Installing files, shortcuts, auto-start, and Apps entry...'
     foreach ($name in $runtimeFiles) {
@@ -258,8 +274,6 @@ try {
                         $sc.Save()
                         [void]$patchedSet.Add($_.FullName)
                         Write-Output ("Patched: " + $_.FullName)
-                    } elseif ($sc.Arguments.Contains($cdpFlag)) {
-                        [void]$patchedSet.Add($_.FullName)
                     }
                 }
             } catch {
@@ -282,8 +296,9 @@ try {
     Set-ItemProperty -LiteralPath $UninstallRegPath -Name 'URLInfoAbout' -Value 'https://github.com/mad-helpers/chat-translate'
     Set-ItemProperty -LiteralPath $UninstallRegPath -Name 'InstallLocation' -Value $InstallRoot
     Set-ItemProperty -LiteralPath $UninstallRegPath -Name 'DisplayIcon' -Value ($iconExe + ',0')
-    Set-ItemProperty -LiteralPath $UninstallRegPath -Name 'UninstallString' -Value "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$uninstallPath`""
-    Set-ItemProperty -LiteralPath $UninstallRegPath -Name 'QuietUninstallString' -Value "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$uninstallPath`" -Quiet"
+    $uninstallArgs = '-File "{0}" -InstallRoot "{1}" -DesktopDir "{2}" -UninstallRegPath "{3}" -TaskName "{4}"' -f $uninstallPath, $InstallRoot, $DesktopDir, $UninstallRegPath, $TaskName
+    Set-ItemProperty -LiteralPath $UninstallRegPath -Name 'UninstallString' -Value "powershell.exe -NoProfile -ExecutionPolicy Bypass $uninstallArgs"
+    Set-ItemProperty -LiteralPath $UninstallRegPath -Name 'QuietUninstallString' -Value "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden $uninstallArgs -Quiet"
     New-ItemProperty -LiteralPath $UninstallRegPath -Name 'NoModify' -Value 1 -PropertyType DWord -Force | Out-Null
     New-ItemProperty -LiteralPath $UninstallRegPath -Name 'NoRepair' -Value 1 -PropertyType DWord -Force | Out-Null
     New-ItemProperty -LiteralPath $UninstallRegPath -Name 'EstimatedSize' -Value $sizeKb -PropertyType DWord -Force | Out-Null
