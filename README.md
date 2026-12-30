@@ -261,4 +261,4 @@ The tests use temporary storage, real Windows DPAPI, mocked providers and synthe
 
 ## License
 
-[MIT](LICENSE) © 2026 ChatTranslate Contributors.
+[MIT](LICENSE) © 2026 MadGod.

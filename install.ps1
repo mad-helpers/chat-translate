@@ -292,7 +292,7 @@ try {
     $sizeKb = [int][Math]::Max(1024, [Math]::Ceiling(($totalBytes + 0) / 1024))
     Set-ItemProperty -LiteralPath $UninstallRegPath -Name 'DisplayName' -Value 'ChatTranslate'
     Set-ItemProperty -LiteralPath $UninstallRegPath -Name 'DisplayVersion' -Value $appVersion
-    Set-ItemProperty -LiteralPath $UninstallRegPath -Name 'Publisher' -Value 'ChatTranslate Contributors'
+    Set-ItemProperty -LiteralPath $UninstallRegPath -Name 'Publisher' -Value 'MadGod'
     Set-ItemProperty -LiteralPath $UninstallRegPath -Name 'URLInfoAbout' -Value 'https://github.com/mad-helpers/chat-translate'
     Set-ItemProperty -LiteralPath $UninstallRegPath -Name 'InstallLocation' -Value $InstallRoot
     Set-ItemProperty -LiteralPath $UninstallRegPath -Name 'DisplayIcon' -Value ($iconExe + ',0')
