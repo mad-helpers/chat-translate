@@ -3261,6 +3261,344 @@ class Chat(unittest.TestCase):
             ag.close()
             browser.close()
 
+    def test_invariant_proper_nouns_metrics_and_typo_recovery(self):
+        # 1. Pure numeric/unit/version/hash cells skip the model completely (0 tokens).
+        with patch("translate.cli") as cli:
+            for trivial in ("1,211.0 MB", "206 KB", "19 ms", "1,786 ms / 500 ms", "v1.2.0", "12f5079", "100ml"):
+                out, usage = translate_meta("Antigravity", "fa", trivial)
+                self.assertEqual(out, trivial)
+                self.assertTrue(usage.get("skipped"), f"expected pre-LLM skip for {trivial!r}")
+            cli.assert_not_called()
+
+        # 2. Mid-word digits (S2, v2, 100ml) are not torn apart into broken ZXQ tokens, while standalone numbers stay protected.
+        with patch("translate.cli") as cli:
+            cli.side_effect = lambda prov, prompt, lane="fa": ("نسخه S2 و PDP v2 با ZXQ1QXZ%", {"input_tokens": 10})
+            out = translate("Antigravity", "fa", "Release S2 and PDP v2 at 100%")
+            self.assertEqual(out, "نسخه S2 و PDP v2 با 100%")
+            sent = json.loads(cli.call_args.args[1].splitlines()[-1])
+            self.assertIn("S2", sent)
+            self.assertIn("v2", sent)
+            self.assertIn("ZXQ1QXZ%", sent)
+
+        # 3. Proper-noun / brand / title blocks preserved by the model (including comma localization) pass without ValueError('language').
+        store = bridge.Store(tr_mod.PRIVATE / "invariant.db")
+        self.addCleanup(store.close)
+        usage = {"input_tokens": 40, "cached_tokens": 10, "output_tokens": 8}
+        proper_batch = (
+            "⟦S⟧Projekt: Passion S2 (⟦B⟧)⟦E⟧: ⟦B⟧, ⟦B⟧Ren'Py ⟦B⟧\n⟦P⟧\n"
+            "⟦S⟧Sex Note (⟦B⟧)⟦E⟧: ⟦B⟧, ⟦B⟧Ren'Py ⟦B⟧\n⟦P⟧\n"
+            "1. Clive Christian Town & Country — 100ml (EDP)"
+        )
+        with patch.object(bridge, "_store", store), patch("translate.cli") as cli:
+            cli.side_effect = lambda prov, prompt, lane="fa": (
+                json.loads(prompt.splitlines()[-1]).replace(", ", "، "),
+                usage,
+            )
+            out = bridge.translate_cached("Antigravity", "fa", proper_batch)
+            self.assertIn("Projekt: Passion S2", out)
+            self.assertIn("Clive Christian Town & Country", out)
+            self.assertEqual(cli.call_count, 1)
+            # Re-requesting hits cache with 0 calls.
+            self.assertEqual(bridge.translate_cached("Antigravity", "fa", proper_batch), out)
+            self.assertEqual(cli.call_count, 1)
+            # Real English prose echoed untouched or wrong-language text is STILL rejected.
+            cli.side_effect = [("This paragraph still needs translation.", usage)] * 4
+            with self.assertRaisesRegex(ValueError, "language"):
+                translate_meta("Antigravity", "fa", "This paragraph still needs translation.", retries=1)
+            cli.side_effect = [("wrong language output", usage)] * 4
+            with self.assertRaisesRegex(ValueError, "language"):
+                translate_meta("Antigravity", "fa", "Projekt: Passion S2 (APK)", retries=1)
+
+        # 4. Deterministic single-token typo repair rescues 1-digit ID typos (e.g. ZXQ4QXZ -> ZXQ1QXZ) without touching swaps.
+        src = "Read `a.py` first\n⟦P⟧\nUpdate `b.py` and `c.py` now"
+        with patch("translate.cli") as cli:
+            # Expected tokens: para1=[ZXQ1QXZ], sep=ZXQ2QXZ, para2=[ZXQ3QXZ, ZXQ4QXZ]. Typo: ZXQ4QXZ -> ZXQ1QXZ in para2.
+            cli.return_value = ("اول ZXQ1QXZ رو بخون\nZXQ2QXZ\nالان ZXQ3QXZ و ZXQ1QXZ رو آپدیت کن", usage)
+            out = translate("Antigravity", "fa", src)
+            self.assertEqual(out, "اول `a.py` رو بخون\n⟦P⟧\nالان `b.py` و `c.py` رو آپدیت کن")
+            self.assertEqual(cli.call_count, 1)
+            # Cross-paragraph swap must NEVER be silently repaired.
+            cli.return_value = ("اول ZXQ3QXZ رو بخون\nZXQ2QXZ\nالان ZXQ1QXZ و ZXQ4QXZ رو آپدیت کن", usage)
+            with self.assertRaisesRegex(ValueError, "tokens"):
+                translate_meta("Antigravity", "fa", src, retries=1)
+
+        # 5. Resilient _salvage_batch keeps anchored paragraphs even when one ⟦P⟧ separator is dropped.
+        store2 = bridge.Store(tr_mod.PRIVATE / "salvage_sep.db")
+        self.addCleanup(store2.close)
+        four = "First block\n⟦P⟧\nSecond block\n⟦P⟧\nThird block\n⟦P⟧\nFourth block"
+        with patch.object(bridge, "_store", store2), patch("translate.cli") as cli:
+            # Separator ZXQ2QXZ (between 2nd and 3rd) is dropped; ZXQ1QXZ and ZXQ3QXZ remain intact.
+            cli.side_effect = [
+                ("بلوک اول\nZXQ1QXZ\nبلوک دوم و سوم بدون جداکننده\nZXQ3QXZ\nبلوک چهارم", usage),
+                ("بلوک دوم\nZXQ1QXZ\nبلوک سوم", usage),
+            ]
+            out = bridge.translate_cached("Antigravity", "fa", four)
+            self.assertEqual(out, "بلوک اول\n⟦P⟧\nبلوک دوم\n⟦P⟧\nبلوک سوم\n⟦P⟧\nبلوک چهارم")
+            self.assertEqual(cli.call_count, 2)
+            # Only the unanchored middle pair was retried; First and Fourth were salvaged.
+            self.assertNotIn("First block", cli.call_args_list[1].args[1])
+            self.assertNotIn("Fourth block", cli.call_args_list[1].args[1])
+
+    def test_reply_inflight_dedup_transient_recovery_and_prune(self):
+        # 1. Concurrent reply calls for overlapping blocks deduplicate instead of translating twice.
+        store = bridge.Store(tr_mod.PRIVATE / "dedup.db")
+        self.addCleanup(store.close)
+        started, release = bridge.threading.Event(), bridge.threading.Event()
+        calls = []
+
+        def fake_tm(provider, lang, body, *args, **kwargs):
+            calls.append(body)
+            started.set()
+            self.assertTrue(release.wait(3))
+            parts = body.split("\n⟦P⟧\n")
+            return "\n⟦P⟧\n".join(f"ترجمه {i}" for i, _ in enumerate(parts, 1)), {"input_tokens": 10}
+
+        with patch.object(bridge, "_store", store), patch.object(bridge, "translate_meta", side_effect=fake_tm):
+            with ThreadPoolExecutor(2) as pool:
+                f1 = pool.submit(bridge.translate_cached, "Antigravity", "fa", "Block A\n⟦P⟧\nBlock B")
+                self.assertTrue(started.wait(3))
+                f2 = pool.submit(bridge.translate_cached, "Antigravity", "fa", "Block A\n⟦P⟧\nBlock B")
+                release.set()
+                self.assertEqual(f1.result(), "ترجمه 1\n⟦P⟧\nترجمه 2")
+                self.assertEqual(f2.result(), "ترجمه 1\n⟦P⟧\nترجمه 2")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(bridge._inflight_reply), 0)
+
+        # 2. Multi-block batch recovers from a transient CLI error or timeout instead of failing immediately.
+        store2 = bridge.Store(tr_mod.PRIVATE / "transient.db")
+        self.addCleanup(store2.close)
+        with patch.object(bridge, "_store", store2), patch.object(bridge, "translate_meta") as tm:
+            tm.side_effect = [ValueError("CLI"), ("اول\n⟦P⟧\nدوم", {})]
+            self.assertEqual(bridge.translate_cached("Antigravity", "fa", "One\n⟦P⟧\nTwo"), "اول\n⟦P⟧\nدوم")
+            self.assertEqual(tm.call_count, 2)
+            tm.reset_mock()
+            tm.side_effect = [ValueError("timeout"), ("سوم", {}), ("چهارم", {})]
+            self.assertEqual(bridge.translate_cached("Antigravity", "fa", "Three\n⟦P⟧\nFour"), "سوم\n⟦P⟧\nچهارم")
+            self.assertEqual(tm.call_count, 3)
+
+        # 3. _prune_worker_home keeps only the newest brain/conversations/log entries.
+        home = tr_mod.PRIVATE / "prune_test_home"
+        root = home / ".gemini" / "antigravity-cli"
+        brain, convs = root / "brain", root / "conversations"
+        brain.mkdir(parents=True, exist_ok=True)
+        convs.mkdir(parents=True, exist_ok=True)
+        for i in range(6):
+            d = brain / f"sess-{i}"
+            d.mkdir()
+            (d / "log.txt").write_text("x", encoding="utf-8")
+            os.utime(d, (1000 + i * 10, 1000 + i * 10))
+            c = convs / f"sess-{i}.pb"
+            c.write_bytes(b"pb")
+            os.utime(c, (1000 + i * 10, 1000 + i * 10))
+        tr_mod._prune_worker_home(home, keep=3)
+        self.assertEqual(sorted(p.name for p in brain.iterdir()), ["sess-3", "sess-4", "sess-5"])
+        self.assertEqual(sorted(p.name for p in convs.iterdir()), ["sess-3.pb", "sess-4.pb", "sess-5.pb"])
+
+    def test_chat_js_invariant_passthrough_and_salvage_recovery(self):
+        script = re.sub(r"mode\s*:\s*'closed'", "mode:'open'", Path("chat.js").read_text(encoding="utf8"))
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            page = browser.new_page()
+            page.set_content("""<main>
+              <div data-message-role="assistant" id="m1"><div class="chat-markdown">
+                <p><strong>Projekt: Passion S2 (<code>APK</code>)</strong>: <code>123</code>, <code>v2</code>Ren'Py <code>8.x</code></p>
+                <p>206 KB</p>
+                <p>Check the build output.</p>
+              </div></div>
+              <div data-message-role="assistant" id="m2"><div class="chat-markdown">
+                <p>Second row salvaged on disk.</p>
+              </div></div>
+              <div data-message-role="assistant" id="m3"><div class="chat-markdown">
+                <p>Third row fails hard.</p>
+              </div></div>
+            </main><form data-chat-composer-form>
+              <div data-testid="composer-editor" contenteditable="true"></div></form>""")
+            page.evaluate("""() => {
+              window.trCalls = [];
+              window.diskCache = {};
+              window.chatStore = raw => {
+                const m = JSON.parse(raw);
+                if (m.type === 'lookup') {
+                  const found = {};
+                  for (const s of (m.sources || [])) if (window.diskCache[s]) found[s] = window.diskCache[s];
+                  chatStoreResult([m.id, found]);
+                }
+              };
+              window.translateText = raw => {
+                const [id, prov, dir, body] = JSON.parse(raw);
+                window.trCalls.push(body);
+                const parts = body.split('\\n⟦P⟧\\n');
+                if (parts.includes('Third row fails hard.')) {
+                  // Simulate bridge salvaging m2 into SQLite before failing on m3.
+                  window.diskCache['Second row salvaged on disk.'] = 'ردیف دوم از دیسک بازیابی شد.';
+                  setTimeout(() => chatResult(id, '', 'language'), 10);
+                  return;
+                }
+                const out = parts.map(p => p.includes('Projekt: Passion S2')
+                  ? p.replace(', ', '، ')
+                  : 'خروجی بیلد رو بررسی کن.').join('\\n⟦P⟧\\n');
+                setTimeout(() => chatResult(id, out, ''), 10);
+              };
+            }""")
+            page.evaluate('models=>(' + script + ')("t3code",models,{appState:{on:true,provider:"Antigravity",mode:"manual",targetLang:"fa"}})', MODELS)
+            # 1. m1 skips "206 KB" completely and accepts punctuation-localized proper noun "Projekt: Passion S2" without failing.
+            page.locator('#m1 [data-chat-translate] button').click()
+            page.wait_for_function("() => document.querySelector('#m1 [data-chat-translate]').shadowRoot.querySelector('button').dataset.state === 'ready'", timeout=3000)
+            self.assertEqual(len(page.evaluate("window.trCalls")), 1)
+            self.assertNotIn("206 KB", page.evaluate("window.trCalls[0]"))
+            # 2. Show All batches m2 + m3; when m3 fails after bridge salvaged m2 to disk, m2 becomes ready while only m3 fails.
+            page.locator('#m1 [data-chat-translate] button').click()  # hide m1 so showAll reveals all
+            tool(page, 'show').click()
+            page.wait_for_function(
+                "() => document.querySelector('#m3 [data-chat-translate]').shadowRoot.querySelector('button').dataset.state === 'failed'",
+                timeout=3000,
+            )
+            m2_state = page.evaluate("document.querySelector('#m2 [data-chat-translate]').shadowRoot.querySelector('button').dataset.state")
+            self.assertEqual(m2_state, "ready")
+            # 3. Sweeping the mouse across the reply translate button (including over SVG strokes) must not hide/re-show #tip.
+            page.mouse.move(0, 0)
+            page.evaluate("""() => {
+              const tip = document.getElementById('chat-translate-modal').shadowRoot.getElementById('tip');
+              window.tipToggles = [];
+              new MutationObserver(recs => {
+                for (const r of recs) if (r.attributeName === 'hidden') window.tipToggles.push(tip.hidden);
+              }).observe(tip, {attributes: true, attributeFilter: ['hidden']});
+            }""")
+            box = page.evaluate("document.querySelector('#m1 [data-chat-translate]').getBoundingClientRect().toJSON()")
+            for dx in range(2, int(box["width"]) - 1, 2):
+                page.mouse.move(box["x"] + dx, box["y"] + box["height"] / 2)
+            self.assertEqual(page.evaluate("window.tipToggles"), [False])
+            page.mouse.move(0, 0)
+            self.assertEqual(page.evaluate("window.tipToggles"), [False, True])
+            # 4. A translated RTL message containing a nested <ul> inside <li> must not thrash/recreate its control every tick().
+            page.set_content("""<main>
+              <div data-message-role="assistant" id="nested"><div class="chat-markdown">
+                <ul><li><p><strong>Parent item</strong></p><ul><li>Nested bullet item</li></ul></li></ul>
+              </div></div>
+            </main><form data-chat-composer-form>
+              <div data-testid="composer-editor" contenteditable="true"></div></form>""")
+            page.evaluate("""() => {
+              window.chatStore = raw => { const m = JSON.parse(raw); if (m.type === 'lookup') chatStoreResult([m.id, {}]); };
+              window.translateText = raw => {
+                const [id, , , body] = JSON.parse(raw);
+                const out = body.replace('Parent item', 'مورد اصلی').replace('Nested bullet item', 'مورد تودرتو');
+                setTimeout(() => chatResult(id, out, ''), 10);
+              };
+            }""")
+            page.evaluate('models=>(' + script + ')("t3code",models,{appState:{on:true,provider:"Antigravity",mode:"manual",targetLang:"fa"}})', MODELS)
+            page.locator('#nested [data-chat-translate] button').click()
+            page.wait_for_function("() => document.querySelector('#nested [data-chat-fa]')", timeout=3000)
+            page.evaluate("""() => {
+              window.nestedChurn = 0;
+              new MutationObserver(recs => {
+                for (const r of recs) for (const n of [...r.addedNodes, ...r.removedNodes]) {
+                  if (n.nodeType === 1 && n.hasAttribute?.('data-chat-translate')) window.nestedChurn++;
+                }
+              }).observe(document.getElementById('nested'), {subtree: true, childList: true});
+            }""")
+            page.wait_for_timeout(1000)
+            self.assertEqual(page.evaluate("window.nestedChurn"), 0)
+            browser.close()
+
+    def test_btw_and_slash_prompt_translation_both_apps(self):
+        script = re.sub(r"mode\s*:\s*'closed'", "mode:'open'", Path("chat.js").read_text(encoding="utf8"))
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            for app in ("t3code", "Antigravity"):
+                page = browser.new_page()
+                if app == "t3code":
+                    page.set_content("""<main></main><form data-chat-composer-form>
+                      <div data-testid="composer-editor" class="ProseMirror" contenteditable="true"></div>
+                      <button type="submit" aria-label="Send message">Send</button>
+                    </form>""")
+                    ed_sel = '[data-testid="composer-editor"]'
+                else:
+                    page.set_content("""<div data-testid="conversation-view"></div>
+                    <div data-testid="agent-input-box">
+                      <div data-lexical-editor="true" aria-label="Message input" contenteditable="true"></div>
+                      <button type="button" aria-label="Send">Send</button>
+                    </div>""")
+                    ed_sel = '[data-lexical-editor="true"]'
+                page.evaluate("""edSel => {
+                  window.sent = [];
+                  window.trInputs = [];
+                  window.chatStore = raw => { const m = JSON.parse(raw); if (m.type === 'lookup') chatStoreResult([m.id, {}]); };
+                  window.translateText = raw => {
+                    const [id, , , body] = JSON.parse(raw);
+                    window.trInputs.push(body);
+                    const out = body
+                      .replace('این فایل چیکار میکنه؟', 'What does this file do?')
+                      .replace('بررسی کن', 'check')
+                      .replace('تغییرات رو چک کن', 'check the changes');
+                    setTimeout(() => chatResult(id, out, ''), 10);
+                  };
+                  const ed = document.querySelector(edSel);
+                  const btn = document.querySelector('button[aria-label^="Send"]');
+                  btn.addEventListener('click', e => { e.preventDefault(); window.sent.push(ed.innerText.trim()); });
+                  ed.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); window.sent.push(ed.innerText.trim()); } });
+                }""", ed_sel)
+                page.evaluate(
+                    '([app, models])=>(' + script + ')(app, models, {appState:{on:true,provider:"Antigravity",mode:"smart",replyEn:true,targetLang:"fa"}})',
+                    [app, MODELS],
+                )
+                # 1. Plain /btw <Persian> translates body while keeping /btw prefix intact (translator never sees /btw).
+                page.evaluate("""edSel => {
+                  const ed = document.querySelector(edSel);
+                  ed.textContent = '/btw این فایل چیکار میکنه؟';
+                  ed.focus();
+                }""", ed_sel)
+                page.keyboard.press("Enter")
+                page.wait_for_function("() => window.sent.length === 1", timeout=3000)
+                self.assertTrue(page.evaluate("window.sent[0].startsWith('/btw What does this file do?')"), f"{app}: {page.evaluate('window.sent[0]')}")
+                self.assertEqual(page.evaluate("window.trInputs[0]"), "این فایل چیکار میکنه؟")
+
+                # 2. Bare /btw and English /model gpt-5 pass straight through untouched (no translation, no replyEn hint).
+                page.evaluate("""edSel => {
+                  const ed = document.querySelector(edSel);
+                  ed.textContent = '/btw';
+                  ed.focus();
+                }""", ed_sel)
+                page.keyboard.press("Enter")
+                page.wait_for_function("() => window.sent.length === 2", timeout=3000)
+                self.assertEqual(page.evaluate("window.sent[1]"), "/btw")
+
+                page.evaluate("""edSel => {
+                  const ed = document.querySelector(edSel);
+                  ed.textContent = '/model gpt-5';
+                  ed.focus();
+                }""", ed_sel)
+                page.keyboard.press("Enter")
+                page.wait_for_function("() => window.sent.length === 3", timeout=3000)
+                self.assertEqual(page.evaluate("window.sent[2]"), "/model gpt-5")
+                self.assertEqual(page.evaluate("window.trInputs.length"), 1)
+
+                # 3. /btw with a file chip (both bare "/btw " before chip and "/btw <Persian> " before chip).
+                page.evaluate("""edSel => {
+                  const ed = document.querySelector(edSel);
+                  ed.innerHTML = '<p>/btw <span data-mention="@chat.js" contenteditable="false">@chat.js</span> تغییرات رو چک کن</p>';
+                  ed.focus();
+                }""", ed_sel)
+                page.keyboard.press("Enter")
+                page.wait_for_function("() => window.sent.length === 4", timeout=3000)
+                sent3 = page.evaluate("window.sent[3]").replace("\xa0", " ")
+                self.assertTrue(sent3.startswith("/btw @chat.js check the changes"), f"{app}: {sent3}")
+                self.assertEqual(page.evaluate("window.trInputs[1]"), " تغییرات رو چک کن")
+
+                page.evaluate("""edSel => {
+                  const ed = document.querySelector(edSel);
+                  ed.innerHTML = '<p>/btw بررسی کن <span data-mention="@bridge.py" contenteditable="false">@bridge.py</span> تغییرات رو چک کن</p>';
+                  ed.focus();
+                }""", ed_sel)
+                page.keyboard.press("Enter")
+                page.wait_for_function("() => window.sent.length === 5", timeout=3000)
+                sent4 = page.evaluate("window.sent[4]")
+                self.assertIn("/btw check", sent4)
+                self.assertIn("@bridge.py", sent4)
+                self.assertIn("check the changes", sent4)
+                self.assertNotIn("/btw", page.evaluate("window.trInputs[2]"))
+                page.close()
+            browser.close()
+
 
 if __name__ == "__main__":
     unittest.main()

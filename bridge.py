@@ -34,6 +34,7 @@ from translate import (
     PRIVATE,
     ZH,
     is_already_target,
+    is_invariant_passthrough,
     prewarm_provider,
     public_provider_info,
     reap_idle_workers,
@@ -362,6 +363,8 @@ class Store:
 _store = None
 _store_lock = threading.Lock()
 _prompt_locks = weakref.WeakValueDictionary()
+_inflight_lock = threading.Lock()
+_inflight_reply: dict[tuple[str, str], threading.Event] = {}
 MARK_RE = re.compile(r"⟦[SEB]⟧")
 ALL_MARK_RE = re.compile(r"⟦[PSEB]⟧")
 EN_WORD_RE = re.compile(r"[a-z]{2,}", re.I)
@@ -619,7 +622,7 @@ def _valid_pair(src: str, dst: str, lang: str = "fa") -> bool:
         return False
     if (lang == "fa" and not FA.search(plain)) or (lang == "zh" and not ZH.search(plain)):
         # A translated sibling can satisfy the provider's language check for the entire batch.
-        if len(EN_WORD_RE.findall(FORMATTED.sub(" ", src))) >= 3:
+        if len(EN_WORD_RE.findall(FORMATTED.sub(" ", src))) >= 3 and not is_invariant_passthrough(src, dst):
             return False
     return True
 
@@ -681,7 +684,10 @@ def _translate_reply_batch(provider: str, lang: str, missing: list[str], cancel:
                 if bad:
                     salvaged.update(zip(bad, run(bad)))
                 return [salvaged[src] for src in parts]
-            if remaining < 2 or len(parts) == 1 or str(err) not in ("incomplete", "tokens", "language", "sensitive"):
+            code = str(err)
+            if code == "CLI" and remaining >= 1 and (cancel is None or not cancel.is_set()):
+                return run(parts)
+            if remaining < 2 or len(parts) == 1 or code not in ("incomplete", "tokens", "language", "sensitive", "timeout"):
                 raise
             mid = len(parts) // 2
             return run(parts[:mid]) + run(parts[mid:])
@@ -714,9 +720,43 @@ def translate_cached(provider: str, lang: str, body: str, cancel: threading.Even
         if cached:
             st.record_usage(provider, {}, 0, 0, cache_hits=sum(1 for p in parts if p in cached))
         cached.update(passthrough)
-        missing = list(dict.fromkeys(p for p in parts if p not in cached))
-        if missing:
-            cached.update(zip(missing, _translate_reply_batch(provider, lang, missing, cancel, block_sensitive=block_sensitive)))
+        # Deduplicate concurrent reply blocks across bg_pretranslate, foreground tabs, and apps (wait-before-claim).
+        while True:
+            missing = list(dict.fromkeys(p for p in parts if p not in cached))
+            if not missing:
+                break
+            wait_events = []
+            claimed = []
+            done = threading.Event()
+            with _inflight_lock:
+                for p in missing:
+                    ev = _inflight_reply.get((lang, p))
+                    if ev is not None:
+                        wait_events.append((p, ev))
+                if not wait_events:
+                    for p in missing:
+                        _inflight_reply[(lang, p)] = done
+                        claimed.append(p)
+            if wait_events:
+                for _, ev in wait_events:
+                    while not ev.wait(0.1):
+                        if cancel is not None and cancel.is_set():
+                            raise ValueError("timeout")
+                refreshed = st.lookup(lang, [p for p, _ in wait_events])
+                found = {s: d for s, d in refreshed.items() if _valid_pair(s, d, lang)}
+                if found:
+                    cached.update(found)
+                    st.record_usage(provider, {}, 0, 0, cache_hits=len(found))
+                continue
+            try:
+                cached.update(zip(claimed, _translate_reply_batch(provider, lang, claimed, cancel, block_sensitive=block_sensitive)))
+            finally:
+                with _inflight_lock:
+                    for p in claimed:
+                        if _inflight_reply.get((lang, p)) is done:
+                            del _inflight_reply[(lang, p)]
+                done.set()
+            break
         return "\n⟦P⟧\n".join(cached[p] for p in parts)
 
     # Both windows can submit the same draft before the first result reaches SQLite.
@@ -754,8 +794,11 @@ async def _pretranslate_messages(messages, entry, provider, lang, cancel, can_ru
     while missing:
         batch = [missing.pop(0)]
         size = len(batch[0])
-        while missing and size + len(missing[0]) + 5 <= 4500 and len(batch) < 16:
+        marks = len(MARK_RE.findall(batch[0]))
+        while (missing and size + len(missing[0]) + 5 <= 3200
+               and marks + len(MARK_RE.findall(missing[0])) <= 48 and len(batch) < 16):
             size += len(missing[0]) + 5
+            marks += len(MARK_RE.findall(missing[0]))
             batch.append(missing.pop(0))
         try:
             async with background, limits:

@@ -447,7 +447,7 @@ SOFTWARE. */
     .dd-menu{position:fixed;z-index:2;max-height:calc(100vh - 16px);overflow-y:auto;scrollbar-width:none;overscroll-behavior:contain}
     .dd{display:flex}
     .dd-opt[aria-selected=true]::after{content:"";position:absolute;bottom:2px;width:8px;height:2px;background:currentColor;border-radius:3px}
-    #mini-busy{position:absolute;inset:6px;display:grid;place-items:center;background:${theme.barBg};border-radius:50%;color:${theme.onBg}}
+    #mini-busy{position:absolute;inset:6px;display:grid;place-items:center;background:${theme.barBg};border-radius:50%;color:${theme.onBg};pointer-events:none}
     #mini-busy svg{width:22px;height:22px}
     #status{position:fixed;width:max-content;max-width:min(300px,100vw - 16px,var(--room,100vw));overflow-wrap:anywhere;border-radius:14px;padding:8px 12px;font-size:13px}
     [data-compact=true] #status{padding-block:4px;overflow:auto;pointer-events:auto}
@@ -856,6 +856,7 @@ SOFTWARE. */
   }
   function showTip(button) {
     if (!button?.ariaLabel || !button.getClientRects().length) return
+    if (tipTarget === button && !tip.hidden && tip.textContent === button.ariaLabel) return
     tipTarget = button
     tip.lang = uiLang
     tip.dir = tr('dir')
@@ -871,7 +872,12 @@ SOFTWARE. */
     root.addEventListener('focusin', e => {
       if (e.target.matches('button:focus-visible')) showTip(e.target)
     })
-    for (const type of ['pointerout','focusout','pointerdown','scroll']) root.addEventListener(type, hideTip, true)
+    for (const type of ['pointerout', 'focusout']) {
+      root.addEventListener(type, e => {
+        if (!tipTarget || !e.relatedTarget || !tipTarget.contains(e.relatedTarget)) hideTip()
+      }, true)
+    }
+    for (const type of ['pointerdown', 'scroll']) root.addEventListener(type, hideTip, true)
   }
   tooltips(ui)
   tooltips(modalUi)
@@ -2451,12 +2457,28 @@ SOFTWARE. */
     return nodes
   }
 
+  const nonProseRe = /(?:https?|file|command|vscode|t3code):\S+|(?:[A-Za-z]:[\\/]|\.{0,2}\/)[\w./\\-]+|[\w.-]+\.(?:py|js|ts|json|php|tsx|md|css|html|ps1|sh|exe|bat|cmd|png|jpe?g|gif|webp|svg|pdf)\b|\b\d+(?:[.,:/-]\d+)*\s*(?:ms|ns|us|µs|s|sec|px|em|rem|vh|vw|pt|dpi|hz|khz|mhz|ghz|b|kb|mb|gb|tb|kib|mib|gib|bps|kbps|mbps|gbps|fps|ml|mg|g|kg|mm|cm|m|km)\b|\bv\d+(?:\.\d+)+(?:-[A-Za-z0-9._-]+)?\b|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,64}\b/gi
+  const properParticle = new Set(['de','la','le','du','da','di','el','al','van','von','der','des','del','et','vs'])
+
   function stripNonProse(text) {
     return text
       .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`/g, ' ')
-      .replace(/(?:https?|file|command|vscode|t3code):\S+/g, ' ')
-      .replace(/[A-Za-z]:[\\/][\w./\\-]+|(?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+/g, ' ')
+      .replace(nonProseRe, ' ')
       .replace(/⟦[PSEB]⟧|«[^»]+»/g, ' ')
+  }
+
+  function hasTranslatableProse(text) {
+    const plain = stripNonProse(text)
+    enStop.lastIndex = 0
+    if (enStop.test(plain)) return true
+    const words = plain.match(/[a-zA-Z]{2,}/g) || []
+    return words.some(w => w === w.toLowerCase() && !properParticle.has(w))
+  }
+
+  function isInvariantPassthrough(src, dst) {
+    const sWords = stripNonProse(src).match(/[a-zA-Z]{2,}/g) || []
+    const dWords = stripNonProse(dst).match(/[a-zA-Z]{2,}/g) || []
+    return sWords.length === dWords.length && sWords.every((w, i) => w === dWords[i]) && !hasTranslatableProse(src)
   }
 
   function isSpanishText(clean) {
@@ -2468,7 +2490,7 @@ SOFTWARE. */
   }
 
   function isAlreadyTarget(text, langCode = targetLang) {
-    const clean = text.replace(/⟦[PSEB]⟧|«[^»]+»/g, '')
+    const clean = stripNonProse(text)
     if (langCode === 'fa') {
       const en = (clean.match(/[a-zA-Z]/g) || []).length
       if (!en) return true
@@ -2760,9 +2782,11 @@ SOFTWARE. */
       }
       if (!show) restoreEnglish(el)
       if (stale) layers.delete(el)
-      else entry.html = el.innerHTML
     }
     for (const node of touchedRows) syncContainers(node)
+    for (const [el, entry] of layers) {
+      if (touchedRows.has(entry.row?.node) && el.isConnected) entry.html = el.innerHTML
+    }
   }
 
   function updateButton(row) {
@@ -2824,7 +2848,7 @@ SOFTWARE. */
     const shadow = control.attachShadow({mode: 'closed'})
     shadow.innerHTML = `<style>
       button{position:relative;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;cursor:pointer;border:1px solid ${theme.chipBorder};border-radius:50%;background:linear-gradient(145deg,#ffffff10,transparent 70%),${theme.chipBg};color:${theme.muted};transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease,transform 100ms ease}
-      button svg{width:16px;height:16px;flex:none}
+      button svg{width:16px;height:16px;flex:none;pointer-events:none}
       @keyframes ct-spin{to{transform:rotate(360deg)}}
       button svg.spin{animation:ct-spin 900ms linear infinite}
       @media (prefers-reduced-motion:reduce){button,button svg.spin{transition:none!important;animation:none!important;transform:none!important}}
@@ -2953,7 +2977,8 @@ SOFTWARE. */
     }
   }
 
-  const maxBatch = 16, maxBatchChars = 4500
+  const maxBatch = 16, maxBatchChars = 3200, maxBatchMarks = 48
+  const markCount = s => (s.match(/⟦[SEB]⟧/g) || []).length
   async function fillRows(batchRows) {
     const langNow = targetLang
     const local = new Map()
@@ -2983,8 +3008,11 @@ SOFTWARE. */
     while (missing.length && batchRows.some(r => rows.get(r.node) === r)) {
       const batch = [missing.shift()]
       let length = batch[0].length
-      while (missing.length && length + missing[0].length + 5 <= maxBatchChars && batch.length < maxBatch) {
+      let batchMarks = markCount(batch[0])
+      while (missing.length && length + missing[0].length + 5 <= maxBatchChars &&
+          batchMarks + markCount(missing[0]) <= maxBatchMarks && batch.length < maxBatch) {
         length += missing[0].length + 5
+        batchMarks += markCount(missing[0])
         batch.push(missing.shift())
       }
       const values = (await translate(langNow, batch.join('\n⟦P⟧\n'))).split('⟦P⟧')
@@ -2993,8 +3021,8 @@ SOFTWARE. */
         const value = values[i].trim()
         const plain = value.replace(/⟦.⟧/g, '').trim()
         if (!plain || marks(part) !== marks(value)) continue
-        if (langNow === 'fa' && value !== part && !faRe.test(plain) && (part.match(/[a-z]{2,}/g) || []).length >= 3) continue
-        if (langNow === 'zh' && value !== part && !zhRe.test(plain) && (part.match(/[a-z]{2,}/g) || []).length >= 3) continue
+        if (langNow === 'fa' && !faRe.test(plain) && (part.match(/[a-z]{2,}/g) || []).length >= 3 && !isInvariantPassthrough(part, value)) continue
+        if (langNow === 'zh' && !zhRe.test(plain) && (part.match(/[a-z]{2,}/g) || []).length >= 3 && !isInvariantPassthrough(part, value)) continue
         local.set(part, value)
         remember(cacheKey(langNow, part), value)
       }
@@ -3021,11 +3049,14 @@ SOFTWARE. */
     const primary = candidates.find(r => r.manual) || candidates.findLast(r => r.final) || candidates[0]
     const batchRows = [primary]
     let totalLen = primary.text.length
+    let totalMarks = markCount(primary.text)
     for (const c of candidates) {
-      if (batchRows.length >= maxBatch || totalLen + 5 >= maxBatchChars) break
-      if (c === primary || c.manual !== primary.manual || totalLen + c.text.length + 5 > maxBatchChars) continue
+      if (batchRows.length >= maxBatch || totalLen + 5 >= maxBatchChars || totalMarks >= maxBatchMarks) break
+      const cMarks = markCount(c.text)
+      if (c === primary || c.manual !== primary.manual || totalLen + c.text.length + 5 > maxBatchChars || totalMarks + cMarks > maxBatchMarks) continue
       batchRows.push(c)
       totalLen += c.text.length + 5
+      totalMarks += cMarks
     }
     const myEpoch = generation
     const snapshots = batchRows.map(r => ({row: r, node: r.node, text: r.text}))
@@ -3047,6 +3078,30 @@ SOFTWARE. */
         }
       }
     } catch (e) {
+      // Check SQLite once for any sibling rows salvaged before a failing block aborted the batch.
+      const uncachedParts = []
+      const langNow = targetLang
+      for (const {row, node} of snapshots) {
+        if (rows.get(node) !== row) continue
+        const current = answer(node)
+        if (!current) continue
+        for (const b of current.blocks) for (const s of sections(b.text)) {
+          if (!cache.has(cacheKey(langNow, s))) {
+            lookedUp.delete(langNow + '|' + s)
+            uncachedParts.push(s)
+          }
+        }
+      }
+      if (uncachedParts.length && !['auth', 'size', 'sensitive'].includes(e?.message)) {
+        const salvaged = await lookupDisk([...new Set(uncachedParts)])
+        if (myEpoch !== generation) return
+        if (langNow === targetLang) {
+          const marks = s => (s.match(/⟦[SEB]⟧/g) || []).join('')
+          for (const [src, val] of Object.entries(salvaged)) {
+            if (val && marks(src) === marks(val)) remember(cacheKey(langNow, src), val)
+          }
+        }
+      }
       for (const {row, node} of snapshots) {
         if (rows.get(node) !== row) continue
         const current = answer(node)
@@ -3224,12 +3279,38 @@ SOFTWARE. */
     if (on && mode.value !== 'manual' && isChatThread(target) && !isDraftRoute(target)) postStore({type: 'watch', thread: target})
   }
 
+  const slashCmdRe = /^(\s*\/[a-zA-Z][\w-]*)([ \t\n]+)([\s\S]+)$/
+  const bareSlashRe = /^\s*\/[a-zA-Z][\w-]*\s*$/
+  function splitSlashCommand(text) {
+    const m = text.match(slashCmdRe)
+    if (!m || !m[3].trim()) return null
+    return {cmd: m[1].trim().toLowerCase(), prefix: m[1] + m[2], body: m[3]}
+  }
+  function extractSendSource(before, hasWidget) {
+    if (!hasWidget) {
+      const slash = splitSlashCommand(before)
+      if (slash) return {slash, parts: null, source: slash.body, blocked: false}
+      return {slash: null, parts: null, source: before, blocked: /^[/@]/.test(before)}
+    }
+    if (!before.length) return {slash: null, parts: [], source: '', blocked: true}
+    if (bareSlashRe.test(before[0])) {
+      const rest = before.slice(1)
+      return {slash: {cmd: before[0].trim().toLowerCase(), bareNode0: true}, parts: rest, source: rest.join('\n⟦P⟧\n'), blocked: !rest.length}
+    }
+    const s0 = splitSlashCommand(before[0])
+    if (s0) {
+      const parts = [s0.body, ...before.slice(1)]
+      return {slash: s0, parts, source: parts.join('\n⟦P⟧\n'), blocked: false}
+    }
+    return {slash: null, parts: before, source: before.join('\n⟦P⟧\n'), blocked: false}
+  }
+
   async function send(el, button, key) {
     const widgets = snapshotWidgets(el)
     const original = read(el)
     const before = widgets.length ? editableText(el).map(n => n.data) : original
-    const source = widgets.length ? before.join('\n⟦P⟧\n') : before
-    if (!source || (widgets.length && before.some(t => t.includes('⟦P⟧')))) return
+    const {slash, parts, source, blocked} = extractSendSource(before, !!widgets.length)
+    if (blocked || !source || (widgets.length && before.some(t => t.includes('⟦P⟧')))) return
     draft = null
     const epoch = generation, here = thread
     const box = activeBox, side = paneId(box)
@@ -3248,7 +3329,7 @@ SOFTWARE. */
         status.textContent = tr('msgChanged')
         return
       }
-      const addHint = replyEn.checked
+      const addHint = replyEn.checked && (!slash || slash.cmd === '/btw')
       if (!translatedPrompt && !addHint) {
         status.textContent = ''
         lastSendAt = Date.now()
@@ -3260,11 +3341,19 @@ SOFTWARE. */
       }
       const hintLine = hint.trim()
       const alreadyHinted = s => s.includes(hintLine)
-      let after = (!addHint || alreadyHinted(english)) ? english : english + hint
+      const combined = (!widgets.length && slash) ? slash.prefix + english : english
+      let after = (!addHint || alreadyHinted(combined)) ? combined : combined + hint
       if (widgets.length) {
-        after = english.split('⟦P⟧')
-        if (after.length !== before.length || after.some(t => !t.trim() || /^[/@]/.test(t.trim()))) throw new Error('tokens')
-        after = after.map((t, i) => before[i].replace(/\S[\s\S]*\S|\S/, () => t.trim()))
+        const chunks = english.split('⟦P⟧')
+        if (chunks.length !== parts.length || chunks.some(t => !t.trim() || /^[/@]/.test(t.trim()))) throw new Error('tokens')
+        if (slash?.bareNode0) {
+          after = [before[0], ...chunks.map((t, i) => before[i + 1].replace(/\S[\s\S]*\S|\S/, () => t.trim()))]
+        } else if (slash) {
+          const body0 = slash.body.replace(/\S[\s\S]*\S|\S/, () => chunks[0].trim())
+          after = [slash.prefix + body0, ...chunks.slice(1).map((t, i) => before[i + 1].replace(/\S[\s\S]*\S|\S/, () => t.trim()))]
+        } else {
+          after = chunks.map((t, i) => before[i].replace(/\S[\s\S]*\S|\S/, () => t.trim()))
+        }
         if (addHint && !alreadyHinted(after.join(' '))) after[after.length - 1] += ' ' + hintLine
       }
       const ok = await replace(el, after, widgets)
@@ -3352,9 +3441,11 @@ SOFTWARE. */
     }
     const value = read(el)
     const hasWidget = !!el.querySelector(widget)
-    const source = hasWidget ? editableText(el).map(n => n.data).join('\n⟦P⟧\n') : value
-    if (!sending && (!value || (hasWidget ? !source : /^[/@]/.test(value)) ||
-        (!replyEn.checked && !needsEnTranslation(source)) ||
+    const before = hasWidget ? editableText(el).map(n => n.data) : value
+    const {slash, source, blocked} = extractSendSource(before, hasWidget)
+    const wantHint = replyEn.checked && (!slash || slash.cmd === '/btw')
+    if (!sending && (!value || blocked ||
+        (!wantHint && !needsEnTranslation(source)) ||
         draft && draft.el === el && draft.side === paneId(box) && draft.after === value && draft.valid && intact(el, draft.widgets))) {
       if (!sending && value) {
         baseline = false
