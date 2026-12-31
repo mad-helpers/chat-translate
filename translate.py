@@ -88,6 +88,9 @@ def sanitize_lang(lang: str) -> str:
 CLI = (r"(?:git|npm|npx|pnpm|yarn|bun|node|python[23]?|pip[3]?|docker|kubectl|curl|ssh|sudo|"
        r"bash|sh|pwsh|powershell|cmd|cargo|dotnet|flutter|dart|php|composer|cd|ls|mkdir|rm|"
        r"(?:Get|Set|New|Remove|Start|Stop|Invoke|Copy|Move|Test|Write)-[A-Za-z]+)(?:\.exe)?")
+# Plain word pairs like before/after need a link marker or a technical path cue.
+RELATIVE_PATH = (r"(?<![\w./-])(?:(?<=⟦S⟧)|(?=[A-Za-z/]*(?:[0-9_-]|\.[A-Za-z0-9_]))|(?=[A-Za-z]+/[A-Za-z]+/))"
+                 r"[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/\.?[A-Za-z0-9_][A-Za-z0-9_.-]*)+(?<!\.)")
 PROTECT = re.compile(
     r"~~~[\s\S]*?~~~|\x60\x60\x60[\s\S]*?\x60\x60\x60|\x60[^\x60\n]+\x60"
     r"|!\[(?:\\.|[^\]\\\n])*\](?:\((?:[^()\n]|\([^()\n]*\))*\)|\[[^\]\n]*\])"
@@ -98,14 +101,16 @@ PROTECT = re.compile(
     r"[a-z0-9_./\\:@=+~$*|&<>%-]+(?<!\.)))+)"
     r"|(?<=\])\((?:[^()\n⟦]|\([^()\n⟦]*\))*\)"
     r"|\x22(?:[A-Za-z]:[\\/]|\.{0,2}/)[^\x22\n⟦]+\x22"
-    r"|(?:https?|file|command|vscode|t3code):[^\s<>⟦]+|(?:[A-Za-z]:[\\/]|\.{0,2}/)[\w./\\-]+"
+    r"|(?P<relative>" + RELATIVE_PATH + r")"
+    r"|(?:https?|file|command|vscode|t3code):[^\s<>⟦]+|(?:[A-Za-z]:[\\/]|(?<!\w)\.{0,2}/)[\w./\\-]+"
     r"|[\w.-]+\.(?:py|js|ts|json|php|tsx|md|css|html|ps1|sh|exe|bat|cmd|png|jpe?g|gif|webp|svg|pdf)\b"
     r"|(?<!\w)--?[\w-]+(?:=[^\s⟦]+)?|\$(?:\{[\w:.-]+\}|[\w:]+)|[@#][\w-]+|«[^»]+»"
     r"|\b[vV]\d+(?:\.\d+)+(?:-[A-Za-z0-9._-]+)?\b"
     r"|(?<![A-Za-z0-9_])(?<!\w\.)\d+(?:[.,:/-]\d+)*(?![A-Za-z0-9_])")
 NON_PROSE = re.compile(
     r"(?:https?|file|command|vscode|t3code):\S+"
-    r"|(?:[A-Za-z]:[\\/]|\.{0,2}/)[\w./\\-]+"
+    r"|" + RELATIVE_PATH +
+    r"|(?:[A-Za-z]:[\\/]|(?<!\w)\.{0,2}/)[\w./\\-]+"
     r"|[\w.-]+\.(?:py|js|ts|json|php|tsx|md|css|html|ps1|sh|exe|bat|cmd|png|jpe?g|gif|webp|svg|pdf)\b"
     r"|(?:\b\d+(?:[.,:/-]\d+)*|ZXQ\d+QXZ)\s*(?:ms|ns|us|µs|s|sec|px|em|rem|vh|vw|pt|dpi|hz|khz|mhz|ghz|b|kb|mb|gb|tb|kib|mib|gib|bps|kbps|mbps|gbps|fps|ml|mg|g|kg|mm|cm|m|km)\b"
     r"|\bv\d+(?:\.\d+)+(?:-[A-Za-z0-9._-]+)?\b"

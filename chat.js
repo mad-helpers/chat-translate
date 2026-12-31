@@ -1162,8 +1162,10 @@ SOFTWARE. */
         const ld = cleanLang(d)
         if (ld && src) {
           const k = cacheKey(ld, src)
-          if (!cache.has(k)) seed.push([ld, src, val])
-          remember(k, val)
+          if (cache.has(k)) continue
+          seed.push([ld, src, val])
+          // With SQLite available, let the bridge validate old reply entries before reuse.
+          if (ld === 'en' || !Array.isArray(initial?.cache)) remember(k, val)
         }
       } catch {}
     }
@@ -1928,25 +1930,30 @@ SOFTWARE. */
     }
     if (updated) render()
   }
-  function lookupDisk(sources) {
-    if (typeof globalThis.chatStore !== 'function' || !sources.length) return Promise.resolve({})
-    const batch = sources.filter(s => !lookedUp.has(targetLang + '|' + s)).slice(0, 200)
-    if (!batch.length) return Promise.resolve({})
-    for (const s of batch) lookedUp.add(targetLang + '|' + s)
-    if (lookedUp.size > 8000) lookedUp.clear()
-    return new Promise(resolve => {
-      const id = ++storeSeq
-      const timer = setTimeout(() => {
-        storePending.delete(id)
-        for (const s of batch) lookedUp.delete(targetLang + '|' + s)
-        resolve({})
-      }, 2500)
-      storePending.set(id, found => {
-        clearTimeout(timer)
-        resolve(found && typeof found === 'object' && found.ok !== false ? found : {})
-      })
-      postStore({type: 'lookup', id, dir: targetLang, sources: batch})
-    })
+  async function lookupDisk(sources) {
+    const dir = targetLang, found = Object.create(null)
+    if (typeof globalThis.chatStore !== 'function') return found
+    // Stay below the bridge limits of 200 sources and 500,000 serialized characters.
+    for (let i = 0; i < sources.length && dir === targetLang;) {
+      const batch = []
+      let size = 0
+      while (i < sources.length && batch.length < 200 && size < 430000) {
+        const s = sources[i++]
+        if (lookedUp.has(dir + '|' + s)) continue
+        lookedUp.add(dir + '|' + s)
+        batch.push(s)
+        size += JSON.stringify(s).length + 1
+      }
+      if (!batch.length) break
+      if (lookedUp.size > 8000) lookedUp.clear()
+      const result = await callStore({type: 'lookup', dir, sources: batch}, 2500)
+      if (result.ok === false) {
+        for (const s of batch) lookedUp.delete(dir + '|' + s)
+        break
+      }
+      Object.assign(found, result)
+    }
+    return found
   }
 
   function renderBar() {
@@ -1976,7 +1983,7 @@ SOFTWARE. */
     last.hidden = !on || mode.value !== 'manual'
     const allRows = [...rows.values()].filter(r => r.kind !== 'thinking')
     view.disabled = !allRows.length
-    const anyVisible = allRows.some(r => r.visible && (r.state === 'ready' || r.state === 'queued' || r.state === 'busy'))
+    const anyVisible = allRows.some(r => r.visible && (r.partial || r.state === 'ready' || r.state === 'queued' || r.state === 'busy'))
     const showLabel = anyVisible ? tr('showOrigAll') : tr('showAll')
     view.setAttribute('aria-label', showLabel)
     view.setAttribute('aria-pressed', String(anyVisible))
@@ -2219,7 +2226,7 @@ SOFTWARE. */
   }
   view.onclick = () => {
     const allRows = [...rows.values()].filter(r => r.kind !== 'thinking')
-    const revealing = !allRows.some(r => r.visible && (r.state === 'ready' || r.state === 'queued' || r.state === 'busy'))
+    const revealing = !allRows.some(r => r.visible && (r.partial || r.state === 'ready' || r.state === 'queued' || r.state === 'busy'))
     showAll = mode.value === 'smart' ? false : revealing
     for (const id of [...choices.keys()]) if (!/^(?:side:[^:]+:)?thinking:/.test(id)) choices.delete(id)
     for (const r of allRows) {
@@ -2457,12 +2464,14 @@ SOFTWARE. */
     return nodes
   }
 
-  const nonProseRe = /(?:https?|file|command|vscode|t3code):\S+|(?:[A-Za-z]:[\\/]|\.{0,2}\/)[\w./\\-]+|[\w.-]+\.(?:py|js|ts|json|php|tsx|md|css|html|ps1|sh|exe|bat|cmd|png|jpe?g|gif|webp|svg|pdf)\b|\b\d+(?:[.,:/-]\d+)*\s*(?:ms|ns|us|µs|s|sec|px|em|rem|vh|vw|pt|dpi|hz|khz|mhz|ghz|b|kb|mb|gb|tb|kib|mib|gib|bps|kbps|mbps|gbps|fps|ml|mg|g|kg|mm|cm|m|km)\b|\bv\d+(?:\.\d+)+(?:-[A-Za-z0-9._-]+)?\b|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,64}\b/gi
+  const nonProseRe = /(?:https?|file|command|vscode|t3code):\S+|(?:[A-Za-z]:[\\/]|(?<!\w)\.{0,2}\/)[\w./\\-]+|[\w.-]+\.(?:py|js|ts|json|php|tsx|md|css|html|ps1|sh|exe|bat|cmd|png|jpe?g|gif|webp|svg|pdf)\b|\b\d+(?:[.,:/-]\d+)*\s*(?:ms|ns|us|µs|s|sec|px|em|rem|vh|vw|pt|dpi|hz|khz|mhz|ghz|b|kb|mb|gb|tb|kib|mib|gib|bps|kbps|mbps|gbps|fps|ml|mg|g|kg|mm|cm|m|km)\b|\bv\d+(?:\.\d+)+(?:-[A-Za-z0-9._-]+)?\b|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,64}\b/gi
   const properParticle = new Set(['de','la','le','du','da','di','el','al','van','von','der','des','del','et','vs'])
 
   function stripNonProse(text) {
     return text
       .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`/g, ' ')
+      // Keep relative paths intact, matching RELATIVE_PATH in translate.py.
+      .replace(/(?<![\w./-])(?:(?<=⟦S⟧)|(?=[a-z/]*(?:[0-9_-]|\.[a-z0-9_]))|(?=[a-z]+\/[a-z]+\/))[a-z0-9_][a-z0-9_.-]*(?:\/\.?[a-z0-9_][a-z0-9_.-]*)+(?<!\.)/gi, ' ')
       .replace(nonProseRe, ' ')
       .replace(/⟦[PSEB]⟧|«[^»]+»/g, ' ')
   }
@@ -2771,7 +2780,11 @@ SOFTWARE. */
               wrap.append(node)
               return wrap
             })
-            if (layer) item.wraps[0].after(layer)
+            if (layer) {
+              const anchorWrap = item.wraps.find(w => getComputedStyle(w.parentElement).whiteSpace !== 'nowrap') || item.wraps[0]
+              if (getComputedStyle(anchorWrap.parentElement).whiteSpace === 'nowrap') layer.style.whiteSpace = 'normal'
+              anchorWrap.after(layer)
+            }
           } else if (layer) {
             el.dataset.chatDisplay = entry.display
             el.dataset.chatPriority = entry.priority
@@ -2916,19 +2929,21 @@ SOFTWARE. */
       const sample = text.slice(0, 5500)
       const sentence = [...sample.matchAll(/[.?!]\s+/g)].at(-1)
       const end = sentence && sentence.index > 1800 ? sentence.index + 1 : sample.lastIndexOf(' ')
-      if (end < 1) throw new Error('size')
+      if (end < 1) return text.length <= 10000 ? [...pieces, text] : []
       pieces.push(text.slice(0, end))
       text = text.slice(end).trimStart()
     }
     return [...pieces, text]
   }
 
-  function cachedValues(message, local = new Map()) {
+  function cachedValues(message, local = new Map(), partial = false) {
     const values = []
     for (const block of message.blocks) {
       const pieces = sections(block.text).map(s => local.get(s) ?? cache.get(cacheKey(targetLang, s)))
-      if (pieces.includes(undefined)) return null
-      values.push(pieces.join(' '))
+      if (!pieces.length || pieces.includes(undefined)) {
+        if (!partial) return null
+        values.push(null)
+      } else values.push(pieces.join(' '))
     }
     return values
   }
@@ -2937,22 +2952,28 @@ SOFTWARE. */
     // A disk hit can finish while the provider request is in flight. Keep the first layer's original nodes.
     if (row.state === 'ready') return
     if (!values) throw new Error('incomplete')
-    const translated = current.blocks.map((block, i) => makeLayer(block, values[i]))
+    // Keep an installed paragraph's original nodes when a retry supplies its missing siblings.
+    const translated = current.blocks.map((block, i) =>
+      values[i] === null || layers.get(block.el)?.row === row ? null : makeLayer(block, values[i]))
     const isRtl = isRtlLang(targetLang)
     current.blocks.forEach(({el}, i) => {
+      if (!translated[i]) return
       layers.set(el, {
         row, rtl: isRtl, items: translated[i], html: el.innerHTML,
         display: el.style.display, priority: el.style.getPropertyPriority('display'),
       })
     })
+    row.partial = values.includes(null)
+    if (row.partial) return
+    row.error = ''
     row.state = 'ready'
     updateButton(row)
   }
 
-  function restoreCached(row, message) {
+  function restoreCached(row, message, partial = false) {
     try {
-      const cached = cachedValues(message)
-      if (cached) { installLayers(row, message, cached); return true }
+      const cached = cachedValues(message, undefined, partial)
+      if (cached?.some(Boolean)) { installLayers(row, message, cached); return !row.partial }
     } catch (e) {
       row.state = 'failed'
       row.error = reason(e)
@@ -2984,13 +3005,18 @@ SOFTWARE. */
     const local = new Map()
     const missing = []
     const seenParts = new Set()
+    let oversized = false
     for (const row of batchRows) {
-      for (const part of row.text.split('\n⟦P⟧\n').flatMap(sections)) {
-        if (seenParts.has(part)) continue
-        seenParts.add(part)
-        const value = cache.get(cacheKey(langNow, part))
-        if (value) local.set(part, value)
-        else missing.push(part)
+      for (const block of row.text.split('\n⟦P⟧\n')) {
+        const parts = sections(block)
+        if (!parts.length) oversized = true
+        for (const part of parts) {
+          if (seenParts.has(part)) continue
+          seenParts.add(part)
+          const value = cache.get(cacheKey(langNow, part))
+          if (value) local.set(part, value)
+          else missing.push(part)
+        }
       }
     }
     const marks = s => (s.match(/⟦[SEB]⟧/g) || []).join('')
@@ -3028,6 +3054,7 @@ SOFTWARE. */
       }
       if (batch.some(part => !local.has(part))) throw new Error('incomplete')
     }
+    if (oversized) throw new Error('size')
     return local
   }
 
@@ -3105,7 +3132,7 @@ SOFTWARE. */
       for (const {row, node} of snapshots) {
         if (rows.get(node) !== row) continue
         const current = answer(node)
-        if (current && restoreCached(row, current)) continue
+        if (current?.text === row.text && restoreCached(row, current, row.kind !== 'qa')) continue
         row.state = 'failed'
         row.error = reason(e)
         updateButton(row)
@@ -3576,7 +3603,11 @@ SOFTWARE. */
           (prev.state !== 'ready' || message.blocks.every(b => layers.get(b.el)?.html === b.el.innerHTML))) {
         if (isReply) lastRenderedId = id
         renderedCount++
-        if (prev.visible && prev.state === 'ready') dirty = true
+        if (prev.partial) {
+          refreshLayers()
+          restoreCached(prev, message, true)
+          dirty = true
+        } else if (prev.visible && prev.state === 'ready') dirty = true
         return
       }
       if (prev) { forget(prev); refreshLayers(); dirty = true }

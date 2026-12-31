@@ -367,7 +367,6 @@ _inflight_lock = threading.Lock()
 _inflight_reply: dict[tuple[str, str], threading.Event] = {}
 MARK_RE = re.compile(r"⟦[SEB]⟧")
 ALL_MARK_RE = re.compile(r"⟦[PSEB]⟧")
-EN_WORD_RE = re.compile(r"[a-z]{2,}", re.I)
 SENTENCE_END_RE = re.compile(r"[.?!]\s+")
 PROSE_TAGS = {"p", "li", "h1", "h2", "h3", "h4", "h5", "h6", "th", "td", "caption", "figcaption", "dt", "dd", "blockquote"}
 SPECIAL_TAGS = {"picture", "img", "video", "audio", "canvas", "svg", "iframe", "object", "embed", "math", "pre", "code", "kbd", "samp", "button", "input", "textarea", "select", "summary"}
@@ -610,6 +609,11 @@ def _valid_pair(src: str, dst: str, lang: str = "fa") -> bool:
         return False
     if MARK_RE.findall(src) != MARK_RE.findall(dst):
         return False
+    if "/" in src:
+        # Older cache entries could preserve the suffix while translating the owner.
+        paths = sorted(m[0] for m in FORMATTED.finditer(src) if m["relative"])
+        if paths and paths != sorted(m[0] for m in FORMATTED.finditer(dst) if m["relative"]):
+            return False
     src_parts = MARK_RE.split(src)
     dst_parts = MARK_RE.split(dst)
     marks = MARK_RE.findall(src)
@@ -622,8 +626,7 @@ def _valid_pair(src: str, dst: str, lang: str = "fa") -> bool:
         return False
     if (lang == "fa" and not FA.search(plain)) or (lang == "zh" and not ZH.search(plain)):
         # A translated sibling can satisfy the provider's language check for the entire batch.
-        if len(EN_WORD_RE.findall(FORMATTED.sub(" ", src))) >= 3 and not is_invariant_passthrough(src, dst):
-            return False
+        return is_invariant_passthrough(src, dst)
     return True
 
 

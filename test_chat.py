@@ -3261,6 +3261,142 @@ class Chat(unittest.TestCase):
             ag.close()
             browser.close()
 
+    def test_repository_paths_are_atomic_in_foreground_and_background(self):
+        labels = ["⟦S⟧sample-labs-code/design.md⟦E⟧", "⟦S⟧sample-labs-code/tool-kit (⟦B⟧)⟦E⟧",
+                  "⟦S⟧org/project⟦E⟧", "some.org/docs/ai/skills", "⟦S⟧tools/demo_v2⟦E⟧", "sample-labs-code/.github"]
+        store = bridge.Store(tr_mod.PRIVATE / "paths.db")
+        self.addCleanup(store.close)
+        with patch.object(bridge, "_store", store), patch("translate.cli") as cli:
+            cli.side_effect = lambda p, prompt, **kw: json.loads(prompt.splitlines()[-1]).replace("Read", "بخوان")
+            for label in labels:
+                self.assertTrue(tr_mod.is_already_target(label, "fa"), label)
+                self.assertEqual(translate_meta("Antigravity", "fa", label)[0], label)
+            body = "\n⟦P⟧\n".join(labels)
+            self.assertEqual(bridge.translate_cached("Antigravity", "fa", body), body)
+            entry = {"seen": set()}
+            asyncio.run(bridge._pretranslate_messages([("m", "[sample-labs-code/design.md](https://example.org)")],
+                        entry, "Antigravity", "fa", bridge.threading.Event(), lambda: True))
+            self.assertIn("m", entry["seen"])
+            cli.assert_not_called()
+            self.assertEqual(translate("Antigravity", "fa", "Read sample-labs-code/tool-kit"), "بخوان sample-labs-code/tool-kit")
+            self.assertNotIn("sample-labs-code", cli.call_args.args[1])
+            for phrase in ("and/or", "yes/no", "before/after", "pass/fail"):
+                self.assertFalse(tr_mod.is_already_target(phrase, "fa"))
+                translate("Antigravity", "fa", "Read " + phrase)
+                self.assertIn(phrase, cli.call_args.args[1])
+            self.assertFalse(bridge._valid_pair("Check the deployment now", "Check the deployment now"))
+
+    def test_short_echo_and_damaged_repository_are_never_cached_as_success(self):
+        store = bridge.Store(tr_mod.PRIVATE / "short.db")
+        self.addCleanup(store.close)
+        path = "sample-labs-code/design.md"
+        short = "Check " + path
+        link = "Read ⟦S⟧" + path + "⟦E⟧"
+        self.assertFalse(bridge._valid_pair(link, "بخوان ⟦S⟧other-owner/design.md⟦E⟧"))
+        self.assertTrue(bridge._valid_pair(link, "بخوان ⟦S⟧" + path + "⟦E⟧"))
+        with patch.object(bridge, "_store", store), patch.object(bridge, "translate_meta") as tm:
+            store.put_pairs("fa", [(short, short)], "Codex")
+            tm.side_effect = [("خوب\n⟦P⟧\n" + short, {}), ("بررسی کن " + path, {})]
+            body = "Good block\n⟦P⟧\n" + short
+            self.assertEqual(bridge.translate_cached("Codex", "fa", body), "خوب\n⟦P⟧\nبررسی کن " + path)
+            self.assertEqual([call.args[2] for call in tm.call_args_list], [body, short])
+            self.assertEqual(store.get("fa", short), "بررسی کن " + path)
+
+    def test_table_keeps_links_and_retries_only_missing_prose(self):
+        script = Path("chat.js").read_text(encoding="utf8").replace("mode: 'closed'", "mode: 'open'")
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            for app in ("t3code", "Antigravity"):
+                with self.subTest(app=app):
+                    page = browser.new_page()
+                    page.set_default_timeout(4000)
+                    page.set_content("""<main data-message-role="assistant" data-testid="agent-response">
+                      <div class="chat-markdown"><p>Read the guide</p><table><tbody><tr>
+                        <td><a href="https://example.org">sample-labs-code/design.md</a></td>
+                        <td><a href="https://example.org">sample-labs-code/tool-kit (<code>docs</code>)</a></td>
+                        <td>before/after</td></tr></tbody></table></div></main>
+                      <form data-chat-composer-form data-testid="agent-input-box"><div contenteditable="true"
+                      data-testid="composer-editor" data-lexical-editor="true" aria-label="Message input"></div></form>""")
+                    page.evaluate("""() => {
+                      window.links = [...document.links]
+                      window.removeChatTranslate = () => new Map([
+                        [JSON.stringify(['fa','Read the guide']), 'stale'],
+                        [JSON.stringify(['fa','before/after']), 'before/after']
+                      ])
+                      window.calls = []
+                      window.translateText = raw => {
+                        const [id, provider, lang, body] = JSON.parse(raw)
+                        calls.push(body)
+                        if (calls.length === 1) chatResult(id, '', 'auth')
+                        else chatResult(id, 'قبل و بعد', '')
+                      }
+                    }""")
+                    page.evaluate('([a,m])=>(' + script + ')(a,m,{appState:{on:true,mode:"manual",provider:"Codex"},cache:[["fa","Read the guide","راهنما را بخوان"]]})', [app, MODELS])
+                    button = page.locator("main [data-chat-translate] button")
+                    button.click()
+                    self.assertIn("راهنما را بخوان", page.locator("main").inner_text())
+                    self.assertIn("before/after", page.locator("main").inner_text())
+                    self.assertEqual(button.get_attribute("data-state"), "failed")
+                    self.assertIn("CLI", button.get_attribute("aria-label"))
+                    page.evaluate("""() => {
+                      document.querySelector('main p[data-chat-fa]').remove()
+                      document.querySelector('main p').outerHTML = '<p>Read the guide</p>'
+                    }""")
+                    page.wait_for_function("() => (chatTranslationTick(), document.querySelector('main p[data-chat-fa]'))", timeout=2500)
+                    self.assertEqual(page.evaluate("calls.length"), 1)
+                    button.click()
+                    self.assertEqual(page.evaluate("calls"), ["before/after"] * 2)
+                    self.assertEqual(button.get_attribute("data-state"), "ready")
+                    self.assertIn("قبل و بعد", page.locator("main").inner_text())
+                    self.assertEqual(page.locator("main").inner_text().count("راهنما را بخوان"), 1)
+                    self.assertTrue(page.evaluate("links.every((a,i)=>a===document.links[i])"))
+                    button.click()
+                    self.assertEqual(page.locator("main [data-chat-fa]").count(), 0)
+                    self.assertIn("Read the guide", page.locator("main").inner_text())
+                    page.close()
+            browser.close()
+
+    def test_long_reply_cache_and_oversized_block_recovery(self):
+        script = Path("chat.js").read_text(encoding="utf8").replace("mode: 'closed'", "mode: 'open'")
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            page = browser.new_page()
+            errors = []
+            page.on("pageerror", lambda exc: errors.append(str(exc)))
+            page.set_content("""<main>
+              <div id="long" data-message-role="assistant"><div class="chat-markdown"></div></div>
+              <div id="large" data-message-role="assistant"><div class="chat-markdown">
+                <p>Read the guide</p><p></p><p>Finish the task</p>
+              </div></div></main><form data-chat-composer-form>
+              <div data-testid="composer-editor" contenteditable="true"></div></form>""")
+            page.evaluate("""() => {
+              document.querySelector('#long div').innerHTML = Array.from({length:201}, (_,i) => '<p>Saved paragraph '+i+'</p>').join('')
+              document.querySelector('#large p:nth-child(2)').textContent = 'a'.repeat(10001)
+              window.calls = []
+              window.chatStore = raw => {
+                const m = JSON.parse(raw)
+                if (m.type === 'lookup') chatStoreResult([m.id, Object.fromEntries(m.sources.slice(0,200)
+                  .filter(s => s.startsWith('Saved paragraph')).map(s => [s, 'ذخیره شده']))])
+              }
+              window.translateText = raw => {
+                const [id, provider, lang, body] = JSON.parse(raw)
+                calls.push(body)
+                chatResult(id, body.replace('Read the guide','راهنما').replace('Finish the task','پایان'), '')
+              }
+            }""")
+            page.evaluate('m=>(' + script + ')("t3code",m,{appState:{on:true,mode:"manual",provider:"Codex"}})', MODELS)
+            with self.subTest("saved paragraphs beyond the first lookup"):
+                self.assertEqual(page.locator("#long [data-chat-translate] button").get_attribute("data-state"), "ready")
+            with self.subTest("oversized paragraph leaves its siblings usable"):
+                button = page.locator("#large [data-chat-translate] button")
+                button.click(timeout=3000)
+                self.assertEqual(errors, [])
+                self.assertEqual(button.get_attribute("data-state"), "failed")
+                self.assertIn("10,000", button.get_attribute("aria-label"))
+                self.assertEqual(page.locator("#large [data-chat-fa]").count(), 2)
+                self.assertEqual(page.evaluate("calls"), ["Read the guide\n⟦P⟧\nFinish the task"])
+            browser.close()
+
     def test_invariant_proper_nouns_metrics_and_typo_recovery(self):
         # 1. Pure numeric/unit/version/hash cells skip the model completely (0 tokens).
         with patch("translate.cli") as cli:
@@ -3498,6 +3634,26 @@ class Chat(unittest.TestCase):
             }""")
             page.wait_for_timeout(1000)
             self.assertEqual(page.evaluate("window.nestedChurn"), 0)
+            # 5. Inline prose merged across a T3 whitespace-nowrap file-chip wrapper must wrap inside its paragraph (no horizontal clipping).
+            page.set_content("""<main style="width:360px">
+              <div data-message-role="assistant" id="nowrap-chip"><div class="chat-markdown">
+                <p>Yes — your setup has a rule (<span style="white-space:nowrap"><a href="file:///C:/SKILL.md"><span data-slot="context-chip-label">SKILL.md</span></a>)</span> that tells every session to automatically read and update those files cleanly across threads.</p>
+              </div></div>
+            </main><form data-chat-composer-form>
+              <div data-testid="composer-editor" contenteditable="true"></div></form>""")
+            page.evaluate("""() => {
+              window.chatStore = raw => { const m = JSON.parse(raw); if (m.type === 'lookup') chatStoreResult([m.id, {}]); };
+              window.translateText = raw => {
+                const [id, , , body] = JSON.parse(raw);
+                const out = 'آره — توی ستاپت یه قانون داری (⟦B⟧) که به همه سشن‌ها می‌گه اول و آخر هر تسک خودکار این فایل‌ها رو بخونن و آپدیت کنن تا تداخلی پیش نیاد.';
+                setTimeout(() => chatResult(id, out, ''), 10);
+              };
+            }""")
+            page.evaluate('models=>(' + script + ')("t3code",models,{appState:{on:true,provider:"Antigravity",mode:"manual",targetLang:"fa"}})', MODELS)
+            page.locator('#nowrap-chip [data-chat-translate] button').click()
+            page.wait_for_function("() => document.querySelector('#nowrap-chip [data-chat-fa]')", timeout=3000)
+            overflow = page.evaluate("(() => { const p = document.querySelector('#nowrap-chip p'); return [p.scrollWidth, p.clientWidth]; })()")
+            self.assertLessEqual(overflow[0], overflow[1] + 2, f"Translated paragraph overflowed: {overflow}")
             browser.close()
 
     def test_btw_and_slash_prompt_translation_both_apps(self):
